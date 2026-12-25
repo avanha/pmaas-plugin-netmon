@@ -152,7 +152,7 @@ func (mt *Task) pingProbe(data *common.HostData) {
 	stats := pinger.Statistics()
 
 	if stats.PacketsSent == 0 {
-		data.PingStatus = "Cancelled"
+		data.PingStatus = "Canceled"
 		return
 	}
 
