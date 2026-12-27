@@ -174,7 +174,10 @@ func (n *NetInterface) applyRestored(state restoredState) {
 	d.PhysAddress = stored.PhysAddress
 	d.IpV4Addresses = stored.IpV4Addresses
 	d.LastIpV4AddressChangeTime = stored.LastIpV4AddressChangeTime
+	// The list was stored in whatever order the version that wrote it kept it. Polls compare it with a list in the
+	// current order, and a different order would look like an address change, and could set off the listeners.
 	d.IpAddresses = stored.IpAddresses
+	sortIps(d.IpAddresses)
 	d.LastIpAddressesChangeTime = stored.LastIpAddressesChangeTime
 	d.BytesIn = stored.BytesIn
 	d.BytesOut = stored.BytesOut

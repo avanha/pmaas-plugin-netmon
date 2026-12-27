@@ -2,6 +2,7 @@ package netinterface
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"log/slog"
 	"net"
@@ -217,16 +218,39 @@ func (n *NetInterface) updateIpAddresses(ifData *common.IfData, hostInterfaceEve
 	}
 }
 
+// IpAddressSortFunc orders addresses by IP version, then by address. The address list of an interface is kept in this
+// order so that two lists of the same addresses compare equal.
 func IpAddressSortFunc(a, b common.IpMapEntry) int {
-	if a.IpVersion < b.IpVersion {
-		return -1
+	if a.IpVersion != b.IpVersion {
+		return cmp.Compare(a.IpVersion, b.IpVersion)
 	}
 
-	if a.Type > b.IpVersion {
-		return 1
+	return bytes.Compare(normalizeIp(a.Address), normalizeIp(b.Address))
+}
+
+// normalizeIp gives an address the same bytes however it was written, so that an IPv4 address held as 4 bytes sorts the
+// same as one held as 16.
+func normalizeIp(ip net.IP) []byte {
+	if v4 := ip.To4(); v4 != nil {
+		return v4
 	}
 
-	return bytes.Compare(a.Address, b.Address)
+	return ip.To16()
+}
+
+// sortIps puts addresses in the order IpAddressSortFunc gives the entries they came from.
+func sortIps(ips []net.IP) {
+	version := func(ip net.IP) int32 {
+		if ip.To4() != nil {
+			return 4
+		}
+
+		return 6
+	}
+
+	slices.SortFunc(ips, func(a, b net.IP) int {
+		return IpAddressSortFunc(common.IpMapEntry{IpVersion: version(a), Address: a}, common.IpMapEntry{IpVersion: version(b), Address: b})
+	})
 }
 
 func describeStatus(operStatus int32) string {

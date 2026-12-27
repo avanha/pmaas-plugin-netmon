@@ -1,11 +1,15 @@
 package netinterface
 
 import (
+	"net"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/avanha/pmaas-plugin-netmon/data"
 	netmonevents "github.com/avanha/pmaas-plugin-netmon/events"
 	"github.com/avanha/pmaas-plugin-netmon/internal/common"
+	"github.com/avanha/pmaas-spi/tracking"
 )
 
 func TestUpdateDailyTotals_SameDay(t *testing.T) {
@@ -123,5 +127,62 @@ func TestUpdateErrorStats_EventCarriesTheNewValueOfEachDirection(t *testing.T) {
 
 	if n.data.ErrorsIn != 10 || n.data.ErrorsOut != 20 {
 		t.Errorf("the stored errors should be updated: %+v", n.data)
+	}
+}
+
+func TestIpAddressSortFunc_OrdersByVersionThenAddressWhateverTheRepresentation(t *testing.T) {
+	entry := func(version int32, text string) common.IpMapEntry {
+		return common.IpMapEntry{IpVersion: version, Address: net.ParseIP(text)}
+	}
+
+	entries := []common.IpMapEntry{
+		entry(6, "fe80::1"),
+		entry(4, "192.168.1.1"),
+		entry(6, "2001:db8::1"),
+		entry(4, "10.0.0.1"),
+	}
+	slices.SortFunc(entries, IpAddressSortFunc)
+
+	var got []string
+
+	for _, e := range entries {
+		got = append(got, e.Address.String())
+	}
+
+	expected := []string{"10.0.0.1", "192.168.1.1", "2001:db8::1", "fe80::1"}
+
+	if !slices.Equal(got, expected) {
+		t.Fatalf("IPv4 must come before IPv6, each in address order: expected %v, got %v", expected, got)
+	}
+
+	four := common.IpMapEntry{IpVersion: 4, Address: net.IP{10, 0, 0, 1}}
+	sixteen := entry(4, "10.0.0.1")
+
+	if IpAddressSortFunc(four, sixteen) != 0 {
+		t.Error("an IPv4 address held as 4 bytes must sort the same as one held as 16")
+	}
+}
+
+func TestRestore_AddressListStoredInAnOlderOrderDoesNotLookLikeAChange(t *testing.T) {
+	n := &NetInterface{}
+	// An older version could leave an IPv6 address ahead of the IPv4 ones.
+	stored := data.NetInterfaceData{IpAddresses: []net.IP{net.ParseIP("2001:db8::1"), net.ParseIP("192.168.1.1")}}
+
+	n.applyRestored(restoredState{last: tracking.DataSample{LastUpdateTime: time.Now(), Data: stored}})
+
+	if n.data.IpAddresses[0].String() != "192.168.1.1" {
+		t.Fatalf("restored addresses must be in the current order, got %v", n.data.IpAddresses)
+	}
+
+	var events []any
+	ifData := &common.IfData{IpAddresses: []common.IpMapEntry{
+		{IpVersion: 6, Address: net.ParseIP("2001:db8::1")},
+		{IpVersion: 4, Address: net.ParseIP("192.168.1.1")},
+	}}
+
+	n.updateIpAddresses(ifData, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if len(events) != 0 {
+		t.Errorf("the same addresses must not raise an address change event: %v", events)
 	}
 }
