@@ -358,9 +358,6 @@ func (h *Host) findInterfaceByKey(key string) *netinterface.NetInterface {
 	return nil
 }
 
-// stateLookback is how far back the restore searches for the last time the host's reachability changed.
-const stateLookback = 30 * 24 * time.Hour
-
 // loadStateFromHistory reads the host's last state and applies it on the plugin goroutine. It runs on its own goroutine,
 // and always opens the gate when it is done, whether the restore worked or not.
 func (h *Host) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo, gate *tracking.RestoreGate) {
@@ -417,7 +414,7 @@ func (h *Host) readState(ctx context.Context, historyRepo tracking.TrackableHist
 
 	if restored.LastReachabilityChangeTime.IsZero() {
 		transitions := historyRepo.Transitions(ctx, tracking.TransitionsQuery{
-			From:  now.Add(-stateLookback),
+			From:  now.Add(-common.MarkerLookback),
 			To:    now,
 			Field: "Reachability",
 		})

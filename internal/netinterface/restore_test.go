@@ -2,8 +2,10 @@ package netinterface
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
+	"net"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +40,12 @@ type fakeRepo struct {
 	asOf    tracking.DataSample
 	samples []traffic.Sample
 
+	// transitions is what Transitions returns for each field; a field that is not there has none. transitionsError, if
+	// set, is returned for every field.
+	transitions      map[string][]tracking.Transition
+	transitionsError error
+	transitionCalls  []tracking.TransitionsQuery
+
 	marksMutex sync.Mutex
 	// foregroundCalls and backgroundCalls count the queries by the kind of restore they were marked as.
 	foregroundCalls, backgroundCalls int
@@ -61,6 +69,20 @@ func (r *fakeRepo) SampleAsOf(ctx context.Context, at time.Time) tracking.Result
 	}
 
 	return tracking.ResultOrError[tracking.DataSample]{Result: r.asOf}
+}
+
+func (r *fakeRepo) Transitions(ctx context.Context, query tracking.TransitionsQuery) tracking.ResultOrError[tracking.Transitions] {
+	r.record(ctx)
+
+	r.marksMutex.Lock()
+	r.transitionCalls = append(r.transitionCalls, query)
+	r.marksMutex.Unlock()
+
+	if r.transitionsError != nil {
+		return tracking.ResultOrError[tracking.Transitions]{Error: r.transitionsError}
+	}
+
+	return tracking.ResultOrError[tracking.Transitions]{Result: tracking.Transitions{Items: r.transitions[query.Field]}}
 }
 
 func (r *fakeRepo) Range(ctx context.Context, query tracking.RangeQuery) tracking.ResultOrError[tracking.Series] {
@@ -211,6 +233,7 @@ func storedSample(last traffic.Sample) tracking.DataSample {
 		BytesOut:                  last.BytesOut,
 		LastUpdateTime:            last.Time,
 		LastIpV4AddressChangeTime: base.Add(-24 * time.Hour),
+		LastIpAddressesChangeTime: base.Add(-23 * time.Hour),
 	}}
 }
 
@@ -457,5 +480,151 @@ func TestReadMonthTotals_QueriesAreBackgroundRestoresAndTheStateReadsForegroundO
 
 	if repo.foregroundCalls != 2 {
 		t.Errorf("the month's totals must not use the foreground places, got %d foreground queries", repo.foregroundCalls)
+	}
+}
+
+// withoutMarkers is a stored sample from before the address change times were stored.
+func withoutMarkers(sample tracking.DataSample) tracking.DataSample {
+	stored := sample.Data.(data.NetInterfaceData)
+	stored.LastIpV4AddressChangeTime = time.Time{}
+	stored.LastIpAddressesChangeTime = time.Time{}
+	sample.Data = stored
+
+	return sample
+}
+
+func TestRestore_AddressChangeTimesFromRowsThatPredateThemComeFromTheHistoryOfTheAddresses(t *testing.T) {
+	samples := steadyRun(30, 1000)
+	last := samples[len(samples)-1]
+	earlier := base.Add(-72 * time.Hour)
+	latest := base.Add(-30 * time.Hour)
+	repo := &fakeRepo{
+		asOf:    withoutMarkers(storedSample(last)),
+		samples: samples,
+		transitions: map[string][]tracking.Transition{
+			"IpV4Addresses": {{Time: earlier, Value: "10.0.0.1"}, {Time: latest, Value: "10.0.0.2"}},
+			"IpAddresses":   {{Time: earlier, Value: "10.0.0.1"}},
+		},
+	}
+
+	state, err := readState(context.Background(), repo, time.Now())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := state.last.Data.(data.NetInterfaceData)
+
+	if !restored.LastIpV4AddressChangeTime.Equal(latest) {
+		t.Errorf("the IPv4 change time should be the last transition, got %v", restored.LastIpV4AddressChangeTime)
+	}
+
+	if !restored.LastIpAddressesChangeTime.Equal(earlier) {
+		t.Errorf("the address change time should be its last transition, got %v", restored.LastIpAddressesChangeTime)
+	}
+
+	for _, query := range repo.transitionCalls {
+		if !query.To.Equal(last.Time) || !query.From.Equal(last.Time.Add(-common.MarkerLookback)) {
+			t.Errorf("the search should end at the stored sample and go back %v, got %+v", common.MarkerLookback, query)
+		}
+	}
+}
+
+func TestRestore_StoredAddressChangeTimesAreUsedAsTheyAreWithoutReadingTheHistory(t *testing.T) {
+	samples := steadyRun(30, 1000)
+	repo := &fakeRepo{asOf: storedSample(samples[len(samples)-1]), samples: samples}
+
+	state, err := readState(context.Background(), repo, time.Now())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(repo.transitionCalls) != 0 {
+		t.Errorf("the history of the addresses must not be read when the times are stored: %+v", repo.transitionCalls)
+	}
+
+	restored := state.last.Data.(data.NetInterfaceData)
+
+	if !restored.LastIpV4AddressChangeTime.Equal(base.Add(-24*time.Hour)) || !restored.LastIpAddressesChangeTime.Equal(base.Add(-23*time.Hour)) {
+		t.Errorf("the stored times must be kept: %+v", restored)
+	}
+}
+
+func TestRestore_OnlyTheMissingAddressChangeTimeIsLookedUp(t *testing.T) {
+	samples := steadyRun(30, 1000)
+	stored := storedSample(samples[len(samples)-1])
+	data1 := stored.Data.(data.NetInterfaceData)
+	data1.LastIpAddressesChangeTime = time.Time{}
+	stored.Data = data1
+	found := base.Add(-50 * time.Hour)
+	repo := &fakeRepo{asOf: stored, samples: samples,
+		transitions: map[string][]tracking.Transition{"IpAddresses": {{Time: found, Value: "x"}}}}
+
+	state, err := readState(context.Background(), repo, time.Now())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(repo.transitionCalls) != 1 || repo.transitionCalls[0].Field != "IpAddresses" {
+		t.Errorf("only the missing time should be looked up: %+v", repo.transitionCalls)
+	}
+
+	if !state.last.Data.(data.NetInterfaceData).LastIpAddressesChangeTime.Equal(found) {
+		t.Error("the looked up time was not used")
+	}
+}
+
+func TestRestore_AFailedOrEmptyAddressHistoryLeavesTheTimeUnknownAndTheRestoreWorking(t *testing.T) {
+	samples := steadyRun(30, 1000)
+
+	for name, repo := range map[string]*fakeRepo{
+		"failure":    {asOf: withoutMarkers(storedSample(samples[len(samples)-1])), samples: samples, transitionsError: errors.New("db down")},
+		"no changes": {asOf: withoutMarkers(storedSample(samples[len(samples)-1])), samples: samples},
+	} {
+		state, err := readState(context.Background(), repo, time.Now())
+
+		if err != nil {
+			t.Fatalf("%s: the rest of the state must still be restored: %v", name, err)
+		}
+
+		restored := state.last.Data.(data.NetInterfaceData)
+
+		if !restored.LastIpV4AddressChangeTime.IsZero() || !restored.LastIpAddressesChangeTime.IsZero() {
+			t.Errorf("%s: the times should stay unknown: %+v", name, restored)
+		}
+
+		if restored.Status != "Up" {
+			t.Errorf("%s: the other state was not restored", name)
+		}
+	}
+}
+
+func TestRestore_ADerivedAddressChangeTimeReachesTheInterfaceAndIsNotResetByTheFirstPoll(t *testing.T) {
+	n, container := newRestorableInterface()
+	samples := steadyRun(30, 1000)
+	changed := base.Add(-100 * time.Hour)
+	repo := &fakeRepo{
+		asOf:        withoutMarkers(storedSample(samples[len(samples)-1])),
+		samples:     samples,
+		transitions: map[string][]tracking.Transition{"IpV4Addresses": {{Time: changed, Value: "10.0.0.2"}}},
+	}
+
+	_ = n.SetHistoryRepo(repo)
+	n.WaitForInitialLoad(5 * time.Second)
+
+	var got data.NetInterfaceData
+	var events []any
+
+	container.onPluginGoroutine(func() {
+		// A poll that sees the same IPv4 address as the restored state.
+		ifData := &common.IfData{OperStatus: 1, IpAddresses: []common.IpMapEntry{{IpVersion: 4, Address: net.ParseIP("10.0.0.2")}}}
+		n.Update(&common.HostData{}, ifData, &netmonevents.HostEvent{}, &events)
+		got = n.InterfaceData()
+	})
+
+	if !got.LastIpV4AddressChangeTime.Equal(changed) {
+		t.Errorf("an unchanged address must keep its derived change time, got %v", got.LastIpV4AddressChangeTime)
 	}
 }

@@ -115,6 +115,8 @@ func readState(ctx context.Context, historyRepo tracking.TrackableHistoryRepo, n
 		return restoredState{}, tracking.ErrNoData
 	}
 
+	state.last.Data = fillAddressChangeTimes(ctx, historyRepo, state.last)
+
 	series := historyRepo.Range(ctx, tracking.RangeQuery{
 		From:   state.last.LastUpdateTime.Add(-ringWindow),
 		To:     state.last.LastUpdateTime,
@@ -128,6 +130,41 @@ func readState(ctx context.Context, historyRepo tracking.TrackableHistoryRepo, n
 	state.ring = replayRates(samplesFromSeries(series.Result))
 
 	return state, nil
+}
+
+// fillAddressChangeTimes returns the restored data with the times the addresses last changed filled in, for the rows that
+// do not have them. Rows written before the times were stored do not, and without this the interface would say its
+// addresses had never changed until they next did. The times are then taken from the history of the address fields: the
+// time of the last row that had a different value from the one before. It is best effort, and a failure leaves a time
+// unknown, since it must not stop the rest of the state from being restored.
+func fillAddressChangeTimes(ctx context.Context, historyRepo tracking.TrackableHistoryRepo, last tracking.DataSample) data.NetInterfaceData {
+	stored := last.Data.(data.NetInterfaceData)
+
+	if stored.LastIpV4AddressChangeTime.IsZero() {
+		stored.LastIpV4AddressChangeTime = lastChangeTime(ctx, historyRepo, "IpV4Addresses", last.LastUpdateTime)
+	}
+
+	if stored.LastIpAddressesChangeTime.IsZero() {
+		stored.LastIpAddressesChangeTime = lastChangeTime(ctx, historyRepo, "IpAddresses", last.LastUpdateTime)
+	}
+
+	return stored
+}
+
+// lastChangeTime is when a field last took on a new value, as far back as common.MarkerLookback from `until`, or the zero
+// time if it did not, or the history could not be read.
+func lastChangeTime(ctx context.Context, historyRepo tracking.TrackableHistoryRepo, field string, until time.Time) time.Time {
+	result := historyRepo.Transitions(ctx, tracking.TransitionsQuery{
+		From:  until.Add(-common.MarkerLookback),
+		To:    until,
+		Field: field,
+	})
+
+	if result.Error != nil || len(result.Result.Items) == 0 {
+		return time.Time{}
+	}
+
+	return result.Result.Items[len(result.Result.Items)-1].Time
 }
 
 // samplesFromSeries converts the stored traffic fields to samples. A row without counters is skipped.
