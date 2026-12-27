@@ -3,6 +3,9 @@ package netinterface
 import (
 	"testing"
 	"time"
+
+	netmonevents "github.com/avanha/pmaas-plugin-netmon/events"
+	"github.com/avanha/pmaas-plugin-netmon/internal/common"
 )
 
 func TestUpdateDailyTotals_SameDay(t *testing.T) {
@@ -98,5 +101,27 @@ func TestUpdateDailyTotals_RolloverHistoryIndex(t *testing.T) {
 	}
 	if n.data.DailyBytesIn[0] != 50 {
 		t.Errorf("Expected Day 0 DailyBytesIn 50, got %d", n.data.DailyBytesIn[0])
+	}
+}
+
+func TestUpdateErrorStats_EventCarriesTheNewValueOfEachDirection(t *testing.T) {
+	n := &NetInterface{}
+	n.data.ErrorsIn, n.data.ErrorsOut = 1, 2
+	var events []any
+
+	n.updateErrorStats(&common.IfData{InErrors: 10, OutErrors: 20}, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if len(events) != 1 {
+		t.Fatalf("expected one event, got %d", len(events))
+	}
+
+	event := events[0].(netmonevents.HostInterfaceErrorStatsChangeEvent)
+
+	if event.OldErrorsIn != 1 || event.NewErrorsIn != 10 || event.OldErrorsOut != 2 || event.NewErrorsOut != 20 {
+		t.Errorf("unexpected event %+v", event)
+	}
+
+	if n.data.ErrorsIn != 10 || n.data.ErrorsOut != 20 {
+		t.Errorf("the stored errors should be updated: %+v", n.data)
 	}
 }

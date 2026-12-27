@@ -371,7 +371,7 @@ func (n *NetInterface) updateErrorStats(ifData *common.IfData, hostInterfaceEven
 		event := netmonevents.HostInterfaceErrorStatsChangeEvent{
 			HostInterfaceEvent: *hostInterfaceEvent,
 			OldErrorsIn:        currentErrorsIn,
-			NewErrorsIn:        newErrorsOut,
+			NewErrorsIn:        newErrorsIn,
 			OldErrorsOut:       currentErrorsOut,
 			NewErrorsOut:       newErrorsOut,
 		}
