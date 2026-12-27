@@ -181,8 +181,17 @@ func (p *plugin) startMonitoringGoRoutines() {
 }
 
 func (p *plugin) registerEntities() {
+	// With a history provider, each entity waits for its repo before live tracking starts, rather than relying on the
+	// scan being late enough for the repo to have arrived. This must come before the entity is registered, since
+	// registering is what lets the provider see it.
+	expectHistory := p.container.HistoryProviderDeclared()
+
 	for _, hostInstance := range p.hosts {
 		hostName := hostInstance.Name()
+
+		if expectHistory {
+			hostInstance.ExpectHistory()
+		}
 
 		// This lambda captures the plugin instance and the hostInstance
 		// and passes it to the entity manager.  However, entities are deregistered on plugin
@@ -198,6 +207,8 @@ func (p *plugin) registerEntities() {
 
 		if err != nil {
 			p.log.Error("error registering host", "host", hostName, "error", err)
+			// Nothing will offer it a repo, so it must not wait for one.
+			p.stopExpectingHistory(hostInstance)
 			continue
 		}
 
@@ -205,6 +216,11 @@ func (p *plugin) registerEntities() {
 
 		for networkInterfaceKey, networkInterfaceInstance := range hostInstance.NetInterfaces() {
 			networkInterfaceInstance.SetHostPmaasEntityId(hostPmaasId)
+
+			if expectHistory {
+				networkInterfaceInstance.ExpectHistory()
+			}
+
 			networkInterfaceName := getInterfaceName(hostInstance, networkInterfaceKey)
 
 			// This lambda captures the plugin instance and the networkInterfaceInstance
@@ -221,12 +237,22 @@ func (p *plugin) registerEntities() {
 
 			if err != nil {
 				p.log.Error("error registering network interface", "interface", networkInterfaceName, "error", err)
+				_ = networkInterfaceInstance.SetHistoryRepo(nil)
 				continue
 			}
 
 			networkInterfaceInstance.SetPmaasEntityId(interfacePmaasId)
 			networkInterfaceInstance.RegisterConfiguredListeners(p.container)
 		}
+	}
+}
+
+// stopExpectingHistory releases the live tracking of a host, and of its interfaces, from waiting for a history repo.
+func (p *plugin) stopExpectingHistory(hostInstance *host.Host) {
+	_ = hostInstance.SetHistoryRepo(nil)
+
+	for _, networkInterfaceInstance := range hostInstance.NetInterfaces() {
+		_ = networkInterfaceInstance.SetHistoryRepo(nil)
 	}
 }
 

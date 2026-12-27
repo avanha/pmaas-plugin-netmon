@@ -365,3 +365,46 @@ func TestAddRestoredDailyTotals_PutsEachDayInTheSlotThatManyDaysBack(t *testing.
 		t.Errorf("the month total should add the days up, got %d", in)
 	}
 }
+
+func TestRestore_ExpectedRepoArrivingAfterTheFirstPollStartedWaitingStillRestores(t *testing.T) {
+	n, container := newRestorableInterface()
+	n.ExpectHistory()
+	samples := steadyRun(30, 1000)
+
+	released := make(chan bool)
+
+	go func() { released <- n.WaitForInitialLoad(5 * time.Second) }()
+
+	time.Sleep(50 * time.Millisecond)
+
+	select {
+	case <-released:
+		t.Fatal("live tracking started before the expected repo arrived")
+	default:
+	}
+
+	_ = n.SetHistoryRepo(&fakeRepo{asOf: storedSample(samples[len(samples)-1]), samples: samples})
+
+	if !<-released {
+		t.Fatal("the restore should have finished within the wait")
+	}
+
+	var got data.NetInterfaceData
+	container.onPluginGoroutine(func() { got = n.InterfaceData() })
+
+	if got.Status != "Up" || !got.CurrentRateKnown() {
+		t.Errorf("state not restored before live tracking was released: %+v", got)
+	}
+}
+
+func TestRestore_ExpectedButTheProviderDeclinesDoesNotWait(t *testing.T) {
+	n, _ := newRestorableInterface()
+	n.ExpectHistory()
+	_ = n.SetHistoryRepo(nil)
+
+	start := time.Now()
+
+	if !n.WaitForInitialLoad(time.Hour) || time.Since(start) > time.Second {
+		t.Fatal("an interface told there will be no repo must not wait")
+	}
+}

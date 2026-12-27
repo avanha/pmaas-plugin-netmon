@@ -52,6 +52,9 @@ func (p *switchableProber) pollTimes() []time.Time {
 }
 
 // fakeContainer has the plugin goroutine as a goroutine of its own, and notes what is broadcast and when.
+// HistoryProviderDeclared is false: these tests have no history provider, so nothing waits for a repo.
+func (c *fakeContainer) HistoryProviderDeclared() bool { return false }
+
 type fakeContainer struct {
 	spi.IPMAASContainer
 

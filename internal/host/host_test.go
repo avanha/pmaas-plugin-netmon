@@ -198,3 +198,57 @@ func TestHostDataToInsertArgs_MatchesTheTrackedFieldsInOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestHost_ExpectedRepoArrivingAfterTheFirstScanStartedWaitingStillRestores(t *testing.T) {
+	h := newTestHost()
+	h.ExpectHistory()
+
+	released := make(chan struct{})
+
+	go func() {
+		h.WaitForInitialLoad() // the scan starts straight away, with no start delay
+		close(released)
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+
+	select {
+	case <-released:
+		t.Fatal("live tracking started before the expected repo arrived")
+	default:
+	}
+
+	_ = h.SetHistoryRepo(&fakeRepo{sample: tracking.ResultOrError[tracking.DataSample]{Result: tracking.DataSample{
+		Data: data.HostData{Reachability: data.ReachabilityUnreachable, UptimeSeconds: 77}}}})
+
+	select {
+	case <-released:
+	case <-time.After(5 * time.Second):
+		t.Fatal("live tracking was never released")
+	}
+
+	if got := h.HostData(); got.Reachability != data.ReachabilityUnreachable || got.UptimeSeconds != 77 {
+		t.Errorf("the state must be restored before live tracking starts: %+v", got)
+	}
+}
+
+func TestHost_ExpectedButTheProviderDeclinesReleasesLiveTrackingAtOnce(t *testing.T) {
+	h := newTestHost()
+	h.ExpectHistory()
+	_ = h.SetHistoryRepo(nil)
+
+	start := time.Now()
+	h.WaitForInitialLoad()
+
+	if time.Since(start) > time.Second {
+		t.Fatal("a host that was told there will be no repo must not wait")
+	}
+
+	_ = h.SetHistoryRepo(&fakeRepo{sample: tracking.ResultOrError[tracking.DataSample]{Result: tracking.DataSample{
+		Data: data.HostData{Reachability: data.ReachabilityUnreachable}}}})
+	time.Sleep(50 * time.Millisecond)
+
+	if h.HostData().Reachability != data.ReachabilityUnknown {
+		t.Fatal("no restore may happen after the provider declined")
+	}
+}

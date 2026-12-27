@@ -113,6 +113,12 @@ func (h *Host) Data() tracking.DataSample {
 	}
 }
 
+// ExpectHistory is called when the host is registered, if the server has a history provider. Live tracking then waits,
+// for a limited time, for the history repo to arrive and the restore to finish, however soon the first scan comes.
+func (h *Host) ExpectHistory() {
+	h.restore.Expect()
+}
+
 // SetHistoryRepo is called on the plugin goroutine when the history repo arrives or is taken away. The first repo starts
 // a restore of the host's state, unless live tracking has already begun.
 func (h *Host) SetHistoryRepo(trackingHistoryRepo tracking.TrackableHistoryRepo) error {
