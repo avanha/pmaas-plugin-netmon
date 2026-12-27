@@ -1,6 +1,8 @@
 package host
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"iter"
 	"log/slog"
@@ -21,18 +23,17 @@ import (
 )
 
 type Host struct {
-	log                               *slog.Logger
-	id                                string
-	config                            config.Host
-	netInterfaces                     map[string]*netinterface.NetInterface
-	pmassEntityId                     string
-	trackingConfig                    tracking.Config
-	container                         spi.IPMAASContainer
-	trackingHistoryRepo               tracking.TrackableHistoryRepo
-	trackingHistoryRepoAvailableCount int
-	loadStateDone                     chan bool
-	data                              data.HostData
-	stub                              *stub
+	log                 *slog.Logger
+	id                  string
+	config              config.Host
+	netInterfaces       map[string]*netinterface.NetInterface
+	pmassEntityId       string
+	trackingConfig      tracking.Config
+	container           spi.IPMAASContainer
+	trackingHistoryRepo tracking.TrackableHistoryRepo
+	restore             tracking.RestoreCoordinator
+	data                data.HostData
+	stub                *stub
 }
 
 func NewHost(log *slog.Logger, id string, config config.Host, trackingConfig tracking.Config, container spi.IPMAASContainer) *Host {
@@ -112,15 +113,24 @@ func (h *Host) Data() tracking.DataSample {
 	}
 }
 
+// SetHistoryRepo is called on the plugin goroutine when the history repo arrives or is taken away. The first repo starts
+// a restore of the host's state, unless live tracking has already begun.
 func (h *Host) SetHistoryRepo(trackingHistoryRepo tracking.TrackableHistoryRepo) error {
-	newlyAvailable := h.trackingHistoryRepo == nil && trackingHistoryRepo != nil
 	h.trackingHistoryRepo = trackingHistoryRepo
 
-	if newlyAvailable && h.trackingHistoryRepoAvailableCount == 0 {
-		h.trackingHistoryRepoAvailableCount = h.trackingHistoryRepoAvailableCount + 1
-		h.loadStateDone = make(chan bool)
-		go h.loadStateFromHistory(trackingHistoryRepo)
+	if trackingHistoryRepo == nil {
+		h.restore.Cancel()
+		return nil
 	}
+
+	gate, ok := h.restore.Begin()
+
+	if !ok {
+		h.log.Debug("not restoring state from history", "host", h.id)
+		return nil
+	}
+
+	go h.loadStateFromHistory(trackingHistoryRepo, gate)
 
 	return nil
 }
@@ -342,46 +352,121 @@ func (h *Host) findInterfaceByKey(key string) *netinterface.NetInterface {
 	return nil
 }
 
-func (h *Host) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo) {
-	result := historyRepo.GetMostRecentSample()
+// restoreTimeout bounds the history queries of a restore. It is shorter than loadWaitTimeout, so that a restore that
+// is going to fail does so before live tracking gives up waiting for it.
+const restoreTimeout = 8 * time.Second
 
-	if result.Error != nil {
-		h.log.Warn("unable to load most recent sample", "host", h.id, "error", result.Error)
-		h.signalLoadDone(false)
+// loadWaitTimeout is how long live tracking is held back for a restore.
+const loadWaitTimeout = 10 * time.Second
+
+// stateLookback is how far back the restore searches for the last time the host's reachability changed.
+const stateLookback = 30 * 24 * time.Hour
+
+// loadStateFromHistory reads the host's last state and applies it on the plugin goroutine. It runs on its own goroutine,
+// and always opens the gate when it is done, whether the restore worked or not.
+func (h *Host) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo, gate *tracking.RestoreGate) {
+	ctx, cancel := context.WithTimeout(context.Background(), restoreTimeout)
+	defer cancel()
+
+	restored, err := h.readState(ctx, historyRepo)
+
+	if err != nil {
+		if errors.Is(err, tracking.ErrNoData) {
+			h.log.Info("no history to restore host state from", "host", h.id)
+		} else {
+			h.log.Warn("unable to restore host state from history", "host", h.id, "error", err)
+		}
+
+		gate.Open()
 		return
 	}
 
-	err := h.container.EnqueueOnPluginGoRoutine(func() {
-		h.initFromSample(result.Result.Data.(data.HostData))
-		h.signalLoadDone(true)
+	err = h.container.EnqueueOnPluginGoRoutine(func() {
+		defer gate.Open()
+
+		if h.restore.Abandoned() {
+			h.log.Warn("discarding host state restored too late", "host", h.id)
+			return
+		}
+
+		h.initFromSample(restored)
+		h.log.Info("restored host state from history", "host", h.id, "reachability", restored.Reachability)
 	})
 
 	if err != nil {
-		h.log.Error("unable to process retrieved most recent sample", "host", h.id, "error", err)
-		h.signalLoadDone(false)
+		h.log.Error("unable to apply restored host state", "host", h.id, "error", err)
+		gate.Open()
 	}
 }
 
-func (h *Host) initFromSample(hostData data.HostData) {
-	h.data = hostData
+// readState reads the host's most recent sample, and fills in the reachability markers from the history of the
+// reachability field when the stored rows have none, which is the case for rows written before the markers were stored.
+func (h *Host) readState(ctx context.Context, historyRepo tracking.TrackableHistoryRepo) (data.HostData, error) {
+	now := time.Now()
+	result := historyRepo.SampleAsOf(ctx, now)
+
+	if result.Error != nil {
+		return data.HostData{}, result.Error
+	}
+
+	restored, ok := result.Result.Data.(data.HostData)
+
+	if !ok {
+		return data.HostData{}, fmt.Errorf("unexpected sample type %T", result.Result.Data)
+	}
+
+	if restored.LastReachabilityChangeTime.IsZero() {
+		transitions := historyRepo.Transitions(ctx, tracking.TransitionsQuery{
+			From:  now.Add(-stateLookback),
+			To:    now,
+			Field: "Reachability",
+		})
+
+		if transitions.Error == nil {
+			applyReachabilityTransitions(&restored, transitions.Result)
+		} else {
+			h.log.Debug("unable to read reachability history", "host", h.id, "error", transitions.Error)
+		}
+	}
+
+	return restored, nil
 }
 
-func (h *Host) signalLoadDone(result bool) {
-	h.loadStateDone <- result
-	close(h.loadStateDone)
-	h.loadStateDone = nil
+// applyReachabilityTransitions sets the reachability markers from the times the reachability changed.
+func applyReachabilityTransitions(restored *data.HostData, transitions tracking.Transitions) {
+	for _, transition := range transitions.Items {
+		restored.LastReachabilityChangeTime = transition.Time
+
+		if value, ok := transition.Value.(int64); ok && value == data.ReachabilityUnreachable {
+			restored.LastUnreachableStartTime = transition.Time
+		}
+	}
 }
 
-// WaitForInitialLoad blocks until the host's initial load operation is complete if one is in progress.
-// Since this is a blocking call, it must be called from a goroutine other than the plugin's goroutine
+// initFromSample takes the persistent parts of a restored sample into the host's data. The rest of the host's data
+// (its name, its address, the status text, the interface list, and the counts that are since the process started) is
+// not stored, and is left as it is. The update time is not restored either: it is when this process last polled the
+// host, and restoring it would make the host look current before it has been polled.
+func (h *Host) initFromSample(restored data.HostData) {
+	h.data.UptimeSeconds = restored.UptimeSeconds
+	h.data.PingPacketLoss = restored.PingPacketLoss
+	h.data.PingRttAverage = restored.PingRttAverage
+	h.data.PingRttMin = restored.PingRttMin
+	h.data.PingRttMax = restored.PingRttMax
+	h.data.PingRttStdDev = restored.PingRttStdDev
+	h.data.Reachability = restored.Reachability
+	h.data.LastReachabilityChangeTime = restored.LastReachabilityChangeTime
+	h.data.LastUnreachableStartTime = restored.LastUnreachableStartTime
+	h.data.LastPingUnreachableStartTime = restored.LastPingUnreachableStartTime
+	h.data.LastPingReachableStartTime = restored.LastPingReachableStartTime
+	h.data.LastPingPartialPacketLossTime = restored.LastPingPartialPacketLossTime
+}
+
+// WaitForInitialLoad is called before the host is first updated from a poll. If a restore of the host's state is in
+// progress it blocks until the restore is done, or a time limit passes, in which case the restore is abandoned. Since it
+// blocks, it must be called from a goroutine other than the plugin's.
 func (h *Host) WaitForInitialLoad() {
-	initLoadDone := h.loadStateDone
-
-	if initLoadDone == nil {
-		return
+	if !h.restore.StartLive(loadWaitTimeout) {
+		h.log.Warn("host state restore did not finish in time, continuing without it", "host", h.id)
 	}
-
-	result := <-initLoadDone
-
-	h.log.Debug("initial load completed", "host", h.id, "success", result)
 }
