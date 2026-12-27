@@ -135,13 +135,15 @@ func (p *plugin) processConfig() {
 			trackingConfig.Schema = tracking.Schema{
 				DataStructType:     data.NetInterfaceDataType,
 				InsertArgFactoryFn: data.NetInterfaceDataToInsertArgs,
+				RestoreFn:          data.NetInterfaceDataRestore,
 			}
 			netInterfaceInstance := netinterface.CreateNetInterface(
 				logging.For(p.container, "netinterface"),
 				hostInstance.Id(),
 				fmt.Sprintf("NetworkInterface_%v", p.nextEntityId()),
 				trackingConfig,
-				*configuredNetInterface)
+				*configuredNetInterface,
+				p.container)
 			hostInstance.AddNetInterface(key, netInterfaceInstance)
 		}
 	}

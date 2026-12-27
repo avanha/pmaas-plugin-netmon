@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 			net.ParseIP("10.0.0.1"),
 			net.ParseIP("::1")},
 		LastIpV4AddressChangeTime: g.localTimeStamp1,
+		LastIpAddressesChangeTime: g.localTimeStamp1.Add(time.Minute),
 		BytesIn:                   100,
 		BytesOut:                  200,
 		PacketsIn:                 300,
@@ -88,7 +89,9 @@ func TestNetInterfaceDataToInsertArgs_ConvertsAllValues(t *testing.T) {
 		g.data.Status,
 		g.data.PhysAddress,
 		strings.Join(g.data.IpV4Addresses, ","),
+		g.data.LastIpV4AddressChangeTime,
 		strings.Join(commonslices.Apply(g.data.IpAddresses, IpToString), ","),
+		g.data.LastIpAddressesChangeTime,
 		g.data.BytesIn,
 		g.data.BytesOut,
 		g.data.PacketsIn,
@@ -97,7 +100,9 @@ func TestNetInterfaceDataToInsertArgs_ConvertsAllValues(t *testing.T) {
 		g.data.ErrorsOut,
 		g.data.DiscardsIn,
 		g.data.DiscardsOut,
-		g.data.LastUpdateTime}
+		g.data.LastUpdateTime,
+		nil, // the host's uptime was not known
+		nil} // and neither was the link speed
 
 	if !slices.Equal(args, expectedArgs) {
 		t.Errorf("Expected %v, got %v", expectedArgs, args)
@@ -126,7 +131,9 @@ func TestNetInterfaceDataToInsertArgs_ConvertsEmptyStringsToNil(t *testing.T) {
 		g.data.Status,
 		nil,
 		nil,
+		g.data.LastIpV4AddressChangeTime,
 		nil,
+		g.data.LastIpAddressesChangeTime,
 		g.data.BytesIn,
 		g.data.BytesOut,
 		g.data.PacketsIn,
@@ -135,6 +142,8 @@ func TestNetInterfaceDataToInsertArgs_ConvertsEmptyStringsToNil(t *testing.T) {
 		g.data.ErrorsOut,
 		g.data.DiscardsIn,
 		g.data.DiscardsOut,
+		nil,
+		nil,
 		nil}
 
 	if !slices.Equal(args, expectedArgs) {
@@ -284,5 +293,100 @@ func TestNetInterfaceDataGetCurrentMonthTotalBytes_ZeroTime(t *testing.T) {
 	in, out := d.GetCurrentMonthTotalBytes()
 	if in != 0 || out != 0 {
 		t.Errorf("Expected 0, 0 for zero time, got %d, %d", in, out)
+	}
+}
+
+func TestNetInterfaceDataToInsertArgs_MatchesTheTrackedFieldsInOrder(t *testing.T) {
+	var tracked []string
+
+	for i := 0; i < NetInterfaceDataType.NumField(); i++ {
+		field := NetInterfaceDataType.Field(i)
+
+		if _, ok := field.Tag.Lookup("track"); ok {
+			tracked = append(tracked, field.Name)
+		}
+	}
+
+	var dataAsAny any = NetInterfaceData{HostUptimeSeconds: 99, Speed: 1000}
+	args, err := NetInterfaceDataToInsertArgs(&dataAsAny)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(args) != len(tracked) {
+		t.Fatalf("%d args for %d tracked fields %v", len(args), len(tracked), tracked)
+	}
+
+	for i, name := range tracked {
+		switch name {
+		case "HostUptimeSeconds":
+			if args[i] != uint64(99) {
+				t.Errorf("arg %d (%s) should be 99, got %v", i, name, args[i])
+			}
+		case "Speed":
+			if args[i] != uint64(1000) {
+				t.Errorf("arg %d (%s) should be 1000, got %v", i, name, args[i])
+			}
+		}
+	}
+}
+
+func TestNetInterfaceDataRestore_ParsesTheStoredAddressLists(t *testing.T) {
+	var sample any = NetInterfaceData{Name: "keep"}
+	row := map[string]any{"IpV4Addresses": "10.0.0.1,10.0.0.2", "IpAddresses": "10.0.0.1,fe80::1,not-an-address"}
+
+	if err := NetInterfaceDataRestore(&sample, row); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := sample.(NetInterfaceData)
+
+	if !slices.Equal(restored.IpV4Addresses, []string{"10.0.0.1", "10.0.0.2"}) {
+		t.Errorf("unexpected IPv4 addresses %v", restored.IpV4Addresses)
+	}
+
+	if len(restored.IpAddresses) != 2 || restored.IpAddresses[1].String() != "fe80::1" {
+		t.Errorf("unexpected addresses %v (an unparsable entry must be skipped)", restored.IpAddresses)
+	}
+
+	if restored.Name != "keep" {
+		t.Error("the restore hook must leave the other fields alone")
+	}
+
+	var empty any = NetInterfaceData{}
+
+	if err := NetInterfaceDataRestore(&empty, map[string]any{"IpV4Addresses": nil, "IpAddresses": nil}); err != nil {
+		t.Fatal(err)
+	}
+
+	if empty.(NetInterfaceData).IpV4Addresses != nil {
+		t.Error("NULL must restore as no addresses")
+	}
+}
+
+func TestNetInterfaceData_RateKnownTracksEachSlot(t *testing.T) {
+	var d NetInterfaceData
+
+	if d.CurrentRateKnown() {
+		t.Fatal("a new interface has no rate")
+	}
+
+	d.CurrentHistoryIndex = 62
+	d.SetRateKnown(62, true)
+	d.SetRateKnown(63, true)
+	d.SetRateKnown(0, true)
+	d.CurrentHistoryIndex = 1
+
+	got := d.GetRateKnownHistory(4) // slots 62, 63, 0, 1
+
+	if !slices.Equal(got, []bool{true, true, true, false}) {
+		t.Fatalf("unexpected known history %v", got)
+	}
+
+	d.SetRateKnown(63, false)
+
+	if d.RateKnownAt(63) {
+		t.Fatal("slot 63 should be unknown again")
 	}
 }

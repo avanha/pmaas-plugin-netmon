@@ -33,8 +33,13 @@
     <div class="stats">Tx/Rx Stats</div>
     <div class="row indent">
         <div class="label">Rate</div>
+        {{if .CurrentRateKnown}}
         <div>{{FormatBits (index .BytesOutRateHistory .CurrentHistoryIndex)}}ps</div>
         <div>{{FormatBits (index .BytesInRateHistory .CurrentHistoryIndex)}}ps</div>
+        {{else}}
+        <div>&ndash;</div>
+        <div>&ndash;</div>
+        {{end}}
     </div>
     <div class="row indent">
         <div class="label">Month</div>
@@ -63,7 +68,7 @@
     </div>
     <div class="graph-container-parent">
         <div class="graph-container">
-            {{RenderGraph (.GetBytesOutRateHistory 60) (.GetBytesInRateHistory 60)}}
+            {{RenderRateGraph (.GetRateKnownHistory 60) (.GetBytesOutRateHistory 60) (.GetBytesInRateHistory 60)}}
         </div>
     </div>
 </div>

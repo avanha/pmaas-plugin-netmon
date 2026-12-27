@@ -117,6 +117,10 @@
     border-radius: 3px;
 }
 
+.entity-netmon-host-net-interface .graph-container .bar-container.gap {
+    background: repeating-linear-gradient(45deg, transparent 0 2px, rgba(128, 128, 128, 0.25) 2px 3px);
+}
+
 .entity-netmon-host-net-interface .graph-container .bar-container .bar-overlay {
     background-color: black;
     opacity: 0;

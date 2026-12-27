@@ -13,14 +13,14 @@ const NetInterfaceDataHistorySize = 64
 const NetInterfaceDailyHistorySize = 64
 
 type NetInterfaceData struct {
-	Index                     uint32   `track:"onchange"`
-	Name                      string   `track:"onchange,maxLength=255"`
-	Status                    string   `track:"onchange,maxLength=30"`
-	PhysAddress               string   `track:"onchange,name=PhysicalAddress,maxLength=100"`
-	IpV4Addresses             []string `track:"onchange,dataType=varchar,maxLength=150"`
-	LastIpV4AddressChangeTime time.Time
-	IpAddresses               []net.IP `track:"onchange,dataType=varchar,maxLength=255"`
-	LastIpAddressesChangeTime time.Time
+	Index                     uint32    `track:"onchange"`
+	Name                      string    `track:"onchange,maxLength=255"`
+	Status                    string    `track:"onchange,maxLength=30"`
+	PhysAddress               string    `track:"onchange,name=PhysicalAddress,maxLength=100"`
+	IpV4Addresses             []string  `track:"onchange,dataType=varchar,maxLength=150"`
+	LastIpV4AddressChangeTime time.Time `track:"onchange"`
+	IpAddresses               []net.IP  `track:"onchange,dataType=varchar,maxLength=255"`
+	LastIpAddressesChangeTime time.Time `track:"onchange"`
 	BytesIn                   uint64    `track:"always"`
 	BytesOut                  uint64    `track:"always"`
 	PacketsIn                 uint64    `track:"always"`
@@ -30,12 +30,20 @@ type NetInterfaceData struct {
 	DiscardsIn                uint64    `track:"always"`
 	DiscardsOut               uint64    `track:"always"`
 	LastUpdateTime            time.Time `track:"always"`
-	CurrentHistoryIndex       uint
-	BytesInRateHistory        [NetInterfaceDataHistorySize]uint64
-	BytesOutRateHistory       [NetInterfaceDataHistorySize]uint64
-	CurrentDayIndex           uint
-	DailyBytesIn              [NetInterfaceDailyHistorySize]uint64
-	DailyBytesOut             [NetInterfaceDailyHistorySize]uint64
+	// HostUptimeSeconds is the uptime of the host when this was sampled, which tells a counter that wrapped from one
+	// that started again. Zero means it was not known, and is stored as NULL.
+	HostUptimeSeconds uint64 `track:"always,nullable"`
+	// Speed is the link speed in bits per second, as the host reports it (ifSpeed, which stops at 4294967295).
+	Speed               uint64 `track:"onchange,dataType=bigint"`
+	CurrentHistoryIndex uint
+	BytesInRateHistory  [NetInterfaceDataHistorySize]uint64
+	BytesOutRateHistory [NetInterfaceDataHistorySize]uint64
+	// RateKnown has a bit set for each slot of the rate histories that holds a rate. A slot that was never filled, or
+	// that spans a gap in the data, is not zero traffic, it is no data.
+	RateKnown       uint64
+	CurrentDayIndex uint
+	DailyBytesIn    [NetInterfaceDailyHistorySize]uint64
+	DailyBytesOut   [NetInterfaceDailyHistorySize]uint64
 }
 
 func (d *NetInterfaceData) GetBytesInRateHistory(limit int) []uint64 {
@@ -44,6 +52,43 @@ func (d *NetInterfaceData) GetBytesInRateHistory(limit int) []uint64 {
 
 func (d *NetInterfaceData) GetBytesOutRateHistory(limit int) []uint64 {
 	return GetHistory(&d.BytesOutRateHistory, d.CurrentHistoryIndex, limit)
+}
+
+// RateKnownAt reports whether a slot of the rate histories holds a rate.
+func (d *NetInterfaceData) RateKnownAt(slot uint) bool {
+	return d.RateKnown&(1<<(slot%NetInterfaceDataHistorySize)) != 0
+}
+
+// SetRateKnown marks a slot of the rate histories as holding a rate, or as having none.
+func (d *NetInterfaceData) SetRateKnown(slot uint, known bool) {
+	bit := uint64(1) << (slot % NetInterfaceDataHistorySize)
+
+	if known {
+		d.RateKnown |= bit
+	} else {
+		d.RateKnown &^= bit
+	}
+}
+
+// CurrentRateKnown reports whether the current slot of the rate histories holds a rate.
+func (d *NetInterfaceData) CurrentRateKnown() bool {
+	return d.RateKnownAt(d.CurrentHistoryIndex)
+}
+
+// GetRateKnownHistory returns, in the same order as GetBytesInRateHistory, whether each entry holds a rate.
+func (d *NetInterfaceData) GetRateKnownHistory(limit int) []bool {
+	if limit > NetInterfaceDataHistorySize {
+		limit = NetInterfaceDataHistorySize
+	}
+
+	result := make([]bool, limit)
+	startIdx := (int(d.CurrentHistoryIndex) + NetInterfaceDataHistorySize + 1 - limit) & (NetInterfaceDataHistorySize - 1)
+
+	for i := range result {
+		result[i] = d.RateKnownAt(uint((startIdx + i) % NetInterfaceDataHistorySize))
+	}
+
+	return result
 }
 
 // GetHistory retrieves a slice of the recent history data up to the specified limit.  The history is returned
@@ -146,6 +191,8 @@ func (d *NetInterfaceData) GetCurrentMonthTotalBytes() (uint64, uint64) {
 
 var NetInterfaceDataType = reflect.TypeOf((*NetInterfaceData)(nil)).Elem()
 
+// NetInterfaceDataToInsertArgs returns the values of the tracked fields, in the order the fields are declared in
+// NetInterfaceData.
 func NetInterfaceDataToInsertArgs(genericDataPointer *any) ([]any, error) {
 	data := (*genericDataPointer).(NetInterfaceData)
 	args := []any{
@@ -154,6 +201,7 @@ func NetInterfaceDataToInsertArgs(genericDataPointer *any) ([]any, error) {
 		data.Status,
 		stringEmptyToNil(data.PhysAddress),
 		stringEmptyToNil(strings.Join(data.IpV4Addresses, ",")),
+		timeEmptyToNil(data.LastIpV4AddressChangeTime),
 		stringEmptyToNil(
 			strings.Join(
 				commonslices.Apply(
@@ -161,6 +209,7 @@ func NetInterfaceDataToInsertArgs(genericDataPointer *any) ([]any, error) {
 					func(ip *net.IP) string { return ip.String() }),
 				","),
 		),
+		timeEmptyToNil(data.LastIpAddressesChangeTime),
 		data.BytesIn,
 		data.BytesOut,
 		data.PacketsIn,
@@ -170,8 +219,46 @@ func NetInterfaceDataToInsertArgs(genericDataPointer *any) ([]any, error) {
 		data.DiscardsIn,
 		data.DiscardsOut,
 		timeEmptyToNil(data.LastUpdateTime),
+		zeroToNil(data.HostUptimeSeconds),
+		zeroToNil(data.Speed),
 	}
 	return args, nil
+}
+
+// NetInterfaceDataRestore completes a sample read back from history: the address lists are stored as comma-separated
+// text, which cannot be filled in by field type alone.
+func NetInterfaceDataRestore(genericDataPointer *any, row map[string]any) error {
+	restored := (*genericDataPointer).(NetInterfaceData)
+	restored.IpV4Addresses = splitList(row["IpV4Addresses"])
+	restored.IpAddresses = nil
+
+	for _, text := range splitList(row["IpAddresses"]) {
+		if ip := net.ParseIP(text); ip != nil {
+			restored.IpAddresses = append(restored.IpAddresses, ip)
+		}
+	}
+
+	*genericDataPointer = restored
+
+	return nil
+}
+
+func splitList(value any) []string {
+	text, ok := value.(string)
+
+	if !ok || text == "" {
+		return nil
+	}
+
+	return strings.Split(text, ",")
+}
+
+func zeroToNil(value uint64) any {
+	if value == 0 {
+		return nil
+	}
+
+	return value
 }
 
 func stringEmptyToNil(s string) any {

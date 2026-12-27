@@ -24,27 +24,50 @@ func RenderHostInterface(interfaceWithRenderer *hostInterfaceWithRenderer) (stri
 	return interfaceWithRenderer.Renderer(&interfaceWithRenderer.NetInterface)
 }
 
-func RenderGraph(data ...[]uint64) (string, error) {
+// RenderRateGraph draws a bar for each entry of the rate series. known says whether each entry holds a rate: one that
+// does not is a gap in the data, drawn as an empty column that says so, and is not the same as a rate of zero.
+func RenderRateGraph(known []bool, data ...[]uint64) (string, error) {
+	if len(data) < 2 {
+		return "", fmt.Errorf("RenderRateGraph needs two series, got %d", len(data))
+	}
+
 	result := "<div class=\"bar-graph\">"
 	maxValue := uint64(0)
 
 	for i := 0; i < len(data); i++ {
-		seriesMax := slices.Max(data[i])
-		if seriesMax > maxValue {
-			maxValue = seriesMax
+		if len(data[i]) != len(known) {
+			return "", fmt.Errorf("series %d has %d entries for %d known flags", i, len(data[i]), len(known))
+		}
+
+		for j, value := range data[i] {
+			if known[j] && value > maxValue {
+				maxValue = value
+			}
 		}
 	}
 
-	for i := 0; i < len(data[0]); i++ {
+	for i := range known {
+		if !known[i] {
+			result += "<div class=\"bar-container gap\">"
+			result += "<span class=\"data-label\">No data</span>"
+			result += "<div class=\"bar-overlay\"> </div>"
+			result += "</div>"
+
+			continue
+		}
+
 		result += "<div class=\"bar-container\">"
 		result += fmt.Sprintf("<span class=\"data-label\">Tx: %s Rx: %s</span>",
 			FormatBits(data[0][i]), FormatBits(data[1][i]))
 
 		for j := 0; j < len(data); j++ {
-			result += fmt.Sprintf("<div class=\"bar series-%d\" style=\"height: %d%%;\"> </div>",
-				j,
-				int(float32(data[j][i])/float32(maxValue)*float32(100)))
+			height := 0
 
+			if maxValue > 0 {
+				height = int(float32(data[j][i]) / float32(maxValue) * float32(100))
+			}
+
+			result += fmt.Sprintf("<div class=\"bar series-%d\" style=\"height: %d%%;\"> </div>", j, height)
 		}
 
 		result += "<div class=\"bar-overlay\"> </div>"
@@ -201,9 +224,9 @@ var netInterfaceTemplate = spi.TemplateInfo{
 	Paths:  []string{"templates/net_interface.htmlt"},
 	Styles: []string{"css/net_interface.css"},
 	FuncMap: template.FuncMap{
-		"FormatBytes": FormatBytes,
-		"FormatBits":  FormatBits,
-		"RenderGraph": RenderGraph,
+		"FormatBytes":     FormatBytes,
+		"FormatBits":      FormatBits,
+		"RenderRateGraph": RenderRateGraph,
 	},
 }
 

@@ -44,7 +44,7 @@ func CreateTask(log *slog.Logger, ctx context.Context, host *host.Host, updateHo
 		targetName:          host.Name(),
 		host:                host,
 		updateHostFn:        updateHostFn,
-		scanIntervalSeconds: 60,
+		scanIntervalSeconds: common.ScanIntervalSeconds,
 		useBulkWalk:         true,
 	}
 }

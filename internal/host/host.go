@@ -352,20 +352,13 @@ func (h *Host) findInterfaceByKey(key string) *netinterface.NetInterface {
 	return nil
 }
 
-// restoreTimeout bounds the history queries of a restore. It is shorter than loadWaitTimeout, so that a restore that
-// is going to fail does so before live tracking gives up waiting for it.
-const restoreTimeout = 8 * time.Second
-
-// loadWaitTimeout is how long live tracking is held back for a restore.
-const loadWaitTimeout = 10 * time.Second
-
 // stateLookback is how far back the restore searches for the last time the host's reachability changed.
 const stateLookback = 30 * 24 * time.Hour
 
 // loadStateFromHistory reads the host's last state and applies it on the plugin goroutine. It runs on its own goroutine,
 // and always opens the gate when it is done, whether the restore worked or not.
 func (h *Host) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo, gate *tracking.RestoreGate) {
-	ctx, cancel := context.WithTimeout(context.Background(), restoreTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), common.RestoreTimeout)
 	defer cancel()
 
 	restored, err := h.readState(ctx, historyRepo)
@@ -462,11 +455,22 @@ func (h *Host) initFromSample(restored data.HostData) {
 	h.data.LastPingPartialPacketLossTime = restored.LastPingPartialPacketLossTime
 }
 
-// WaitForInitialLoad is called before the host is first updated from a poll. If a restore of the host's state is in
-// progress it blocks until the restore is done, or a time limit passes, in which case the restore is abandoned. Since it
-// blocks, it must be called from a goroutine other than the plugin's.
+// WaitForInitialLoad is called before the host is first updated from a poll. If a restore of the state of the host or
+// of any of its interfaces is in progress it blocks until the restore is done, or a time limit passes, in which case that
+// restore is abandoned. The limit is for all of them together, not for each. Since it blocks, it must be called from a
+// goroutine other than the plugin's.
 func (h *Host) WaitForInitialLoad() {
-	if !h.restore.StartLive(loadWaitTimeout) {
+	deadline := time.Now().Add(common.LoadWaitTimeout)
+
+	if !h.restore.StartLive(time.Until(deadline)) {
 		h.log.Warn("host state restore did not finish in time, continuing without it", "host", h.id)
+	}
+
+	// The interfaces are only added before the monitoring starts, so they can be read from here.
+	for _, netInterface := range h.netInterfaces {
+		if !netInterface.WaitForInitialLoad(time.Until(deadline)) {
+			h.log.Warn("interface state restore did not finish in time, continuing without it",
+				"host", h.id, "interface", netInterface.Id())
+		}
 	}
 }

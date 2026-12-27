@@ -13,6 +13,7 @@ import (
 	"github.com/avanha/pmaas-plugin-netmon/entities"
 	netmonevents "github.com/avanha/pmaas-plugin-netmon/events"
 	"github.com/avanha/pmaas-plugin-netmon/internal/common"
+	"github.com/avanha/pmaas-plugin-netmon/internal/traffic"
 	"github.com/avanha/pmaas-spi"
 	spicommon "github.com/avanha/pmaas-spi/common"
 	"github.com/avanha/pmaas-spi/events"
@@ -22,9 +23,10 @@ import (
 )
 
 func CreateNetInterface(log *slog.Logger, hostId string,
-	id string, trackingConfig tracking.Config, netInterface config.NetInterface) *NetInterface {
+	id string, trackingConfig tracking.Config, netInterface config.NetInterface, container spi.IPMAASContainer) *NetInterface {
 	return &NetInterface{
 		log:            log,
+		container:      container,
 		id:             id,
 		hostId:         hostId,
 		config:         netInterface,
@@ -38,6 +40,7 @@ func CreateNetInterface(log *slog.Logger, hostId string,
 
 type NetInterface struct {
 	log                                         *slog.Logger
+	container                                   spi.IPMAASContainer
 	id                                          string
 	hostId                                      string
 	trackingConfig                              tracking.Config
@@ -48,6 +51,11 @@ type NetInterface struct {
 	stub                                        *stub
 	onAddressChangeListeners                    []func(event netmonevents.HostInterfaceAddressChangeEvent)
 	onAddressChangeListenersEventReceiverHandle int
+	restore                                     tracking.RestoreCoordinator
+	// baselineTime is when the state restored from history was sampled. It stands in for the update time until the
+	// first poll, so that the first poll measures the traffic since then, and the interface does not look as if it had
+	// been polled before it has been.
+	baselineTime time.Time
 }
 
 func (n *NetInterface) Id() string {
@@ -132,11 +140,10 @@ func (n *NetInterface) Update(
 	}
 
 	now := time.Now()
-	var elapsedSeconds uint64 = 0
+	previousTime := n.data.LastUpdateTime
 
-	if !n.data.LastUpdateTime.IsZero() {
-		elapsedSeconds = uint64(now.Sub(n.data.LastUpdateTime) / time.Second)
-		n.data.CurrentHistoryIndex = stepHistoryIndex(n.data.CurrentHistoryIndex)
+	if previousTime.IsZero() {
+		previousTime = n.baselineTime
 	}
 
 	n.data.LastUpdateTime = now
@@ -149,9 +156,12 @@ func (n *NetInterface) Update(
 		n.data.PhysAddress = ifData.PhysAddress
 	}
 
+	n.data.HostUptimeSeconds = hostData.UptimeSeconds
+	n.data.Speed = uint64(ifData.Speed)
+
 	n.updateStatus(ifData, &hostInterfaceEvent, events)
 	n.updateIpAddresses(ifData, &hostInterfaceEvent, events)
-	n.updateTrafficStats(hostData.UptimeSeconds, elapsedSeconds, ifData, &hostInterfaceEvent, events)
+	n.updateTrafficStats(previousTime, ifData, &hostInterfaceEvent, events)
 	n.updateErrorStats(ifData, &hostInterfaceEvent, events)
 	n.updateDiscardStats(ifData, &hostInterfaceEvent, events)
 }
@@ -231,7 +241,7 @@ func describeStatus(operStatus int32) string {
 }
 
 func (n *NetInterface) updateTrafficStats(
-	uptimeSeconds uint64, elapsedSeconds uint64,
+	previousTime time.Time,
 	ifData *common.IfData,
 	hostInterfaceEvent *netmonevents.HostInterfaceEvent,
 	events *[]any) {
@@ -244,27 +254,25 @@ func (n *NetInterface) updateTrafficStats(
 	newPacketsIn := ifData.GetAllInPackets()
 	newPacketsOut := ifData.GetAllOutPackets()
 
-	if elapsedSeconds != 0 {
-		var deltaBytesIn, deltaBytesOut uint64
-
-		if uptimeSeconds <= elapsedSeconds {
-			// The device restarted, so counters reset
-			deltaBytesIn = newBytesIn
-			deltaBytesOut = newBytesOut
-		} else if newBytesIn < currentBytesIn || newBytesOut < currentBytesOut {
-			// This indicates a rollover.  We need to grab the max value from ifData since it can differ by source:
-			// ifTable uses 32-bit vaues, while ifXTable uses 64-bit values.
-			deltaBytesIn = ifData.GetInOctetsMaxValue() - currentBytesIn + newBytesIn
-			deltaBytesOut = ifData.GetOutOctetsMaxValue() - currentBytesOut + newBytesOut
-		} else {
-			deltaBytesIn = newBytesIn - currentBytesIn
-			deltaBytesOut = newBytesOut - currentBytesOut
+	if !previousTime.IsZero() {
+		previous := traffic.Sample{Time: previousTime, BytesIn: currentBytesIn, BytesOut: currentBytesOut}
+		current := traffic.Sample{
+			Time:              n.data.LastUpdateTime,
+			HostUptimeSeconds: n.data.HostUptimeSeconds,
+			BytesIn:           newBytesIn,
+			BytesOut:          newBytesOut,
+			MaxIn:             ifData.GetInOctetsMaxValue(),
+			MaxOut:            ifData.GetOutOctetsMaxValue(),
+			SpeedBps:          n.data.Speed,
 		}
+		elapsed := current.Time.Sub(previous.Time)
+		delta := traffic.Between(previous, current)
 
-		n.data.BytesInRateHistory[n.data.CurrentHistoryIndex] = deltaBytesIn / elapsedSeconds
-		n.data.BytesOutRateHistory[n.data.CurrentHistoryIndex] = deltaBytesOut / elapsedSeconds
+		recordRate(&n.data, elapsed, delta)
 
-		n.updateDailyTotals(n.data.LastUpdateTime, elapsedSeconds, deltaBytesIn, deltaBytesOut)
+		if delta.Valid {
+			n.updateDailyTotals(n.data.LastUpdateTime, uint64(elapsed/time.Second), delta.BytesIn, delta.BytesOut)
+		}
 	}
 
 	if currentBytesIn != newBytesIn ||
@@ -290,44 +298,58 @@ func (n *NetInterface) updateTrafficStats(
 	}
 }
 
+// daySegment is the part of an interval's traffic that fell on one calendar day.
+type daySegment struct {
+	dayStart time.Time
+	in       uint64
+	out      uint64
+}
+
+// splitAcrossDays divides the traffic of an interval that ends at `end` and lasted elapsedSeconds between the calendar
+// days it covers, assuming the traffic was steady over the interval. Days are in the time zone of `end`.
+func splitAcrossDays(end time.Time, elapsedSeconds uint64, deltaBytesIn uint64, deltaBytesOut uint64) []daySegment {
+	if elapsedSeconds == 0 {
+		return nil
+	}
+
+	bytesInPerSec := float64(deltaBytesIn) / float64(elapsedSeconds)
+	bytesOutPerSec := float64(deltaBytesOut) / float64(elapsedSeconds)
+
+	var segments []daySegment
+
+	for curr := end.Add(-time.Duration(elapsedSeconds) * time.Second); ; {
+		dayStart := time.Date(curr.Year(), curr.Month(), curr.Day(), 0, 0, 0, 0, curr.Location())
+		nextDay := time.Date(curr.Year(), curr.Month(), curr.Day()+1, 0, 0, 0, 0, curr.Location())
+
+		if nextDay.After(end) {
+			// The interval ends before the next midnight, so the rest of it falls within this day.
+			duration := end.Sub(curr).Seconds()
+			segments = append(segments, daySegment{dayStart, uint64(bytesInPerSec * duration), uint64(bytesOutPerSec * duration)})
+
+			return segments
+		}
+
+		// The interval crosses midnight: take the part up to it, and go on from there.
+		duration := nextDay.Sub(curr).Seconds()
+		segments = append(segments, daySegment{dayStart, uint64(bytesInPerSec * duration), uint64(bytesOutPerSec * duration)})
+		curr = nextDay
+	}
+}
+
 // updateDailyTotals tracks the total incoming and outgoing bytes on a daily basis.
 // It uses linear interpolation to accurately distribute the traffic across days
 // if the given time interval crosses one or more midnight boundaries.
 func (n *NetInterface) updateDailyTotals(now time.Time, elapsedSeconds uint64, deltaBytesIn uint64, deltaBytesOut uint64) {
-	if elapsedSeconds == 0 {
-		return
-	}
-
-	// Determine the start time of the interval
-	prevTime := now.Add(-time.Duration(elapsedSeconds) * time.Second)
-
-	// Calculate average rates to distribute traffic accurately across days
-	bytesInPerSec := float64(deltaBytesIn) / float64(elapsedSeconds)
-	bytesOutPerSec := float64(deltaBytesOut) / float64(elapsedSeconds)
-
-	curr := prevTime
-	for {
-		nextDay := time.Date(curr.Year(), curr.Month(), curr.Day()+1, 0, 0, 0, 0, curr.Location())
-		if nextDay.After(now) {
-			// The interval ends before the next midnight, meaning the entire remaining
-			// portion falls within the current day. Update the day's totals and exit.
-			duration := now.Sub(curr).Seconds()
-			n.data.DailyBytesIn[n.data.CurrentDayIndex] += uint64(bytesInPerSec * duration)
-			n.data.DailyBytesOut[n.data.CurrentDayIndex] += uint64(bytesOutPerSec * duration)
-			break
-		} else {
-			// The interval crosses midnight. Calculate the proportional bytes up to
-			// the upcoming midnight and add them to the current day's totals.
-			duration := nextDay.Sub(curr).Seconds()
-			n.data.DailyBytesIn[n.data.CurrentDayIndex] += uint64(bytesInPerSec * duration)
-			n.data.DailyBytesOut[n.data.CurrentDayIndex] += uint64(bytesOutPerSec * duration)
-
+	for i, segment := range splitAcrossDays(now, elapsedSeconds, deltaBytesIn, deltaBytesOut) {
+		if i > 0 {
 			// Move the ring buffer to the next day and reset the new day's counters
 			n.data.CurrentDayIndex = stepDailyHistoryIndex(n.data.CurrentDayIndex)
 			n.data.DailyBytesIn[n.data.CurrentDayIndex] = 0
 			n.data.DailyBytesOut[n.data.CurrentDayIndex] = 0
-			curr = nextDay
 		}
+
+		n.data.DailyBytesIn[n.data.CurrentDayIndex] += segment.in
+		n.data.DailyBytesOut[n.data.CurrentDayIndex] += segment.out
 	}
 }
 
@@ -453,6 +475,41 @@ func filter[S any](inputs []S, predicate func(entry *S) bool) []S {
 	}
 
 	return results
+}
+
+// maxIntervalsPerSlot is how many scan intervals one sample may span before its rate is not recorded. A sample that
+// follows a longer gap says how much moved over the whole gap, not how fast.
+const maxIntervalsPerSlot = 2
+
+// recordRate puts the rate over the time since the previous sample into the rate histories, one slot per scan interval.
+// A gap in the data takes a slot for each interval it spans, all of them empty, so that the graph shows the gap where it
+// was. A sample whose traffic cannot be compared with the previous one, or that follows a gap, has no rate either.
+func recordRate(d *data.NetInterfaceData, elapsed time.Duration, delta traffic.Delta) {
+	interval := time.Duration(common.ScanIntervalSeconds) * time.Second
+	intervals := int(max(1, (elapsed+interval/2)/interval))
+
+	if intervals > maxIntervalsPerSlot || !delta.Valid {
+		for range min(intervals, data.NetInterfaceDataHistorySize) {
+			d.CurrentHistoryIndex = stepHistoryIndex(d.CurrentHistoryIndex)
+			d.BytesInRateHistory[d.CurrentHistoryIndex] = 0
+			d.BytesOutRateHistory[d.CurrentHistoryIndex] = 0
+			d.SetRateKnown(d.CurrentHistoryIndex, false)
+		}
+
+		return
+	}
+
+	d.CurrentHistoryIndex = stepHistoryIndex(d.CurrentHistoryIndex)
+
+	seconds := uint64(elapsed / time.Second)
+
+	if seconds == 0 {
+		seconds = 1
+	}
+
+	d.BytesInRateHistory[d.CurrentHistoryIndex] = delta.BytesIn / seconds
+	d.BytesOutRateHistory[d.CurrentHistoryIndex] = delta.BytesOut / seconds
+	d.SetRateKnown(d.CurrentHistoryIndex, true)
 }
 
 func stepHistoryIndex(index uint) uint {
