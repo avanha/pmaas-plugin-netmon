@@ -91,7 +91,7 @@ func (ifd *IfData) GetAllOutPackets() uint64 {
 		return ifd.HCOutUcastPkts + ifd.HCOutBroadcastPkts + ifd.HCOutMulticastPkts
 	}
 
-	return uint64(ifd.InUcastPkts)
+	return uint64(ifd.OutUcastPkts)
 }
 
 func (ifd *IfData) GetInErrors() uint64 {
