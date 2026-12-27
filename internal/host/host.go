@@ -364,7 +364,8 @@ const stateLookback = 30 * 24 * time.Hour
 // loadStateFromHistory reads the host's last state and applies it on the plugin goroutine. It runs on its own goroutine,
 // and always opens the gate when it is done, whether the restore worked or not.
 func (h *Host) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo, gate *tracking.RestoreGate) {
-	ctx, cancel := context.WithTimeout(context.Background(), common.RestoreTimeout)
+	// Marked as a restore, so that the history provider limits how many run at once.
+	ctx, cancel := context.WithTimeout(tracking.WithRestore(context.Background()), common.RestoreTimeout)
 	defer cancel()
 
 	restored, err := h.readState(ctx, historyRepo)

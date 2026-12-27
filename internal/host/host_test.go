@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,9 +37,12 @@ type fakeRepo struct {
 	sample      tracking.ResultOrError[tracking.DataSample]
 	transitions tracking.ResultOrError[tracking.Transitions]
 	delay       time.Duration
+	// restoreMarked is whether the last SampleAsOf call came from a foreground restore context.
+	restoreMarked atomic.Bool
 }
 
 func (r *fakeRepo) SampleAsOf(ctx context.Context, at time.Time) tracking.ResultOrError[tracking.DataSample] {
+	r.restoreMarked.Store(tracking.IsRestore(ctx) && !tracking.IsBackgroundRestore(ctx))
 	time.Sleep(r.delay)
 	return r.sample
 }
@@ -250,5 +254,18 @@ func TestHost_ExpectedButTheProviderDeclinesReleasesLiveTrackingAtOnce(t *testin
 
 	if h.HostData().Reachability != data.ReachabilityUnknown {
 		t.Fatal("no restore may happen after the provider declined")
+	}
+}
+
+func TestHost_RestoreQueriesAreMarkedSoTheProviderCanLimitThem(t *testing.T) {
+	h := newTestHost()
+	repo := &fakeRepo{sample: tracking.ResultOrError[tracking.DataSample]{Result: tracking.DataSample{
+		Data: data.HostData{Reachability: data.ReachabilityReachable}}}}
+
+	_ = h.SetHistoryRepo(repo)
+	h.WaitForInitialLoad()
+
+	if !repo.restoreMarked.Load() {
+		t.Fatal("the host's restore queries must be marked as a foreground restore")
 	}
 }

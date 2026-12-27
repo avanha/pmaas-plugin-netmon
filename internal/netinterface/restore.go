@@ -62,7 +62,8 @@ type restoredState struct {
 }
 
 func (n *NetInterface) loadStateFromHistory(historyRepo tracking.TrackableHistoryRepo, gate *tracking.RestoreGate) {
-	ctx, cancel := context.WithTimeout(context.Background(), common.RestoreTimeout)
+	// Marked as a restore, so that the history provider limits how many run at once.
+	ctx, cancel := context.WithTimeout(tracking.WithRestore(context.Background()), common.RestoreTimeout)
 	defer cancel()
 
 	state, err := readState(ctx, historyRepo, time.Now())
@@ -216,7 +217,9 @@ type dayTotals struct {
 // live tracking has counted since, which only covers the time after the restored sample. A failure leaves the
 // totals counting from the restart.
 func (n *NetInterface) loadMonthTotals(historyRepo tracking.TrackableHistoryRepo, until time.Time) {
-	ctx, cancel := context.WithTimeout(context.Background(), common.MonthRestoreTimeout)
+	// A background restore: nothing waits for it, so it takes fewer of the restore places than the one that gates live
+	// tracking does.
+	ctx, cancel := context.WithTimeout(tracking.WithBackgroundRestore(context.Background()), common.MonthRestoreTimeout)
 	defer cancel()
 
 	totals, err := readMonthTotals(ctx, historyRepo, until)

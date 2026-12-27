@@ -37,9 +37,25 @@ type fakeRepo struct {
 	tracking.TrackableHistoryRepo
 	asOf    tracking.DataSample
 	samples []traffic.Sample
+
+	marksMutex sync.Mutex
+	// foregroundCalls and backgroundCalls count the queries by the kind of restore they were marked as.
+	foregroundCalls, backgroundCalls int
+}
+
+func (r *fakeRepo) record(ctx context.Context) {
+	r.marksMutex.Lock()
+	defer r.marksMutex.Unlock()
+
+	if tracking.IsBackgroundRestore(ctx) {
+		r.backgroundCalls++
+	} else if tracking.IsRestore(ctx) {
+		r.foregroundCalls++
+	}
 }
 
 func (r *fakeRepo) SampleAsOf(ctx context.Context, at time.Time) tracking.ResultOrError[tracking.DataSample] {
+	r.record(ctx)
 	if r.asOf.Data == nil {
 		return tracking.ResultOrError[tracking.DataSample]{Error: tracking.ErrNoData}
 	}
@@ -48,6 +64,7 @@ func (r *fakeRepo) SampleAsOf(ctx context.Context, at time.Time) tracking.Result
 }
 
 func (r *fakeRepo) Range(ctx context.Context, query tracking.RangeQuery) tracking.ResultOrError[tracking.Series] {
+	r.record(ctx)
 	series := tracking.Series{Columns: make([]tracking.SeriesColumn, len(query.Fields))}
 
 	for _, s := range r.samples {
@@ -406,5 +423,39 @@ func TestRestore_ExpectedButTheProviderDeclinesDoesNotWait(t *testing.T) {
 
 	if !n.WaitForInitialLoad(time.Hour) || time.Since(start) > time.Second {
 		t.Fatal("an interface told there will be no repo must not wait")
+	}
+}
+
+func TestReadMonthTotals_QueriesAreBackgroundRestoresAndTheStateReadsForegroundOnes(t *testing.T) {
+	samples := steadyRun(10, 0)
+	repo := &fakeRepo{asOf: storedSample(samples[len(samples)-1]), samples: samples}
+
+	if _, err := readState(tracking.WithRestore(context.Background()), repo, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	n, _ := newRestorableInterface()
+	n.baselineTime = samples[len(samples)-1].Time
+
+	repo.marksMutex.Lock()
+	foreground := repo.foregroundCalls
+	repo.marksMutex.Unlock()
+
+	if foreground != 2 {
+		t.Errorf("reading the state makes 2 foreground restore queries, got %d", foreground)
+	}
+
+	// loadMonthTotals makes its own background context.
+	n.loadMonthTotals(repo, samples[len(samples)-1].Time)
+
+	repo.marksMutex.Lock()
+	defer repo.marksMutex.Unlock()
+
+	if repo.backgroundCalls == 0 {
+		t.Error("the month's totals must be read with background restore queries")
+	}
+
+	if repo.foregroundCalls != 2 {
+		t.Errorf("the month's totals must not use the foreground places, got %d foreground queries", repo.foregroundCalls)
 	}
 }
