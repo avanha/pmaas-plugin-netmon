@@ -114,12 +114,14 @@ func IpToString(ipAddress *net.IP) string {
 }
 
 func TestNetInterfaceDataToInsertArgs_ConvertsEmptyStringsToNil(t *testing.T) {
-	g.data.PhysAddress = ""
-	g.data.IpV4Addresses = []string{}
-	g.data.IpAddresses = []net.IP{}
-	g.data.LastUpdateTime = time.Time{}
+	// A copy, so that the shared fixture is not changed for the tests that run after this one.
+	emptied := g.data
+	emptied.PhysAddress = ""
+	emptied.IpV4Addresses = []string{}
+	emptied.IpAddresses = []net.IP{}
+	emptied.LastUpdateTime = time.Time{}
 
-	var dataAsAny any = g.data
+	var dataAsAny any = emptied
 	args, err := NetInterfaceDataToInsertArgs(&dataAsAny)
 
 	if err != nil {
@@ -163,9 +165,10 @@ func TestNetInterfaceDataBytesInRateHistory_returnCorrectResults(t *testing.T) {
 
 func TestNetInterfaceDataBytesInRateHistory_midpointInHistoryBuffer_returnCorrectResults(t *testing.T) {
 	expected := genRateHistory(true, 16, 64)
-	g.data.CurrentHistoryIndex = 15
+	local := g.data
+	local.CurrentHistoryIndex = 15
 
-	actual := g.data.GetBytesInRateHistory(64)
+	actual := local.GetBytesInRateHistory(64)
 
 	if !slices.Equal(expected, actual) {
 		t.Errorf("Expected %v, got %v", expected, actual)
@@ -174,9 +177,10 @@ func TestNetInterfaceDataBytesInRateHistory_midpointInHistoryBuffer_returnCorrec
 
 func TestNetInterfaceDataBytesInRateHistory_midpointInHistoryBuffer_subset_returnCorrectResults(t *testing.T) {
 	expected := []uint64{62, 63, 0, 1}
-	g.data.CurrentHistoryIndex = 1
+	local := g.data
+	local.CurrentHistoryIndex = 1
 
-	actual := g.data.GetBytesInRateHistory(4)
+	actual := local.GetBytesInRateHistory(4)
 
 	if !slices.Equal(expected, actual) {
 		t.Errorf("Expected %v, got %v", expected, actual)
