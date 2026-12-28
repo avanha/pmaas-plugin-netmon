@@ -139,7 +139,7 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 		`class="pmaas-stats detail-interface-period" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.InterfaceTotalsSource)) + `"`,
 		`<th>Selected period</th>`, `data-stat="bytes_out" data-format="bytes"`, `data-stat="errors_in" data-format="count"`,
 		`data-stat="discards_out" data-format="count"`,
-		`class="pmaas-markers detail-markers" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.IpChangesSource)) + `" data-marker-name="IP changed"`,
+		`class="pmaas-markers detail-markers" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.IpChangesSource)) + `" data-marker-name="IP changed">`,
 		`data-fit-axes="true"`,
 	} {
 		if !strings.Contains(page, want) {
@@ -333,6 +333,12 @@ func TestHostDetailRenderer_ThePingLegendIsOnTheLineOfTheStripLegendWithTheLines
 	// The ping chart has no legend of its own between it and the strip.
 	if strings.Contains(page[chart:strip], "chart-legend") {
 		t.Error("no legend between the chart and the strip")
+	}
+}
+
+func TestHostDetailRenderer_TheMarkersHaveNoTextForAnEmptyPeriod(t *testing.T) {
+	if strings.Contains(mustRenderDetail(t, hostState()), "data-empty-text") {
+		t.Error("the Last IP change block says why there is nothing, so the markers say nothing")
 	}
 }
 

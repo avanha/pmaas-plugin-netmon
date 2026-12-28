@@ -72,7 +72,7 @@
         <h4 class="detail-subtitle">Traffic</h4>
         <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-fit-axes="true" data-series="{{$.TrafficSeries | html}}"></div>
         {{if .IpChangesPath}}
-        <div class="pmaas-markers detail-markers" data-url="{{.IpChangesPath | html}}" data-marker-name="IP changed" data-empty-text="No address changes in this period."></div>
+        <div class="pmaas-markers detail-markers" data-url="{{.IpChangesPath | html}}" data-marker-name="IP changed"></div>
         {{end}}
         <div class="chart-legend">{{range $.TrafficLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}{{if .IpChangesPath}}<span class="marker-key"></span>IP changed{{end}}</div>
         <h4 class="detail-subtitle">By day</h4>
