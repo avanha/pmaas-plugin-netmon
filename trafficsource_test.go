@@ -83,7 +83,7 @@ func value(column spi.DataColumn, i int) float64 {
 }
 
 func TestQueryTraffic_IsTheRateBetweenRowsInMegabitsAndAGapWhereItCannotBeKnown(t *testing.T) {
-	// Rows at minutes 0, 1, 2, then none until minute 30, then 31. 7.5 MB in a minute is 1 Mbps.
+	// Rows at minutes 0, 1, 2, then none until minute 30, then 31. 7.5 MB in a minute is 1 Mbps, which is 1,000,000 bits per second.
 	rows := []time.Time{minute(0), minute(1), minute(2), minute(30), minute(31)}
 	repo := &trafficRepo{raw: tracking.ResultOrError[tracking.Series]{Result: counters(rows, nil,
 		[]int64{0, 7_500_000, 15_000_000, 30_000_000, 37_500_000}, []int64{0, 750_000, 750_000, 750_000, 1_500_000})}}
@@ -96,12 +96,12 @@ func TestQueryTraffic_IsTheRateBetweenRowsInMegabitsAndAGapWhereItCannotBeKnown(
 
 	in, out := response.Columns[0], response.Columns[1]
 
-	if in.Name != "rate_in" || in.Unit != "Mbps" || out.Name != "rate_out" {
+	if in.Name != "rate_in" || in.Unit != "bps" || out.Name != "rate_out" {
 		t.Fatalf("columns: %+v %+v", in, out)
 	}
 
 	// The first has nothing before it; the next two are 1 Mbps in; minute 30 is after a silence; minute 31 is 1 Mbps in.
-	for i, want := range []float64{math.NaN(), 1, 1, math.NaN(), 1} {
+	for i, want := range []float64{math.NaN(), 1e6, 1e6, math.NaN(), 1e6} {
 		got := value(in, i)
 
 		if math.IsNaN(want) != math.IsNaN(got) || (!math.IsNaN(want) && math.Abs(got-want) > 1e-9) {
@@ -109,7 +109,7 @@ func TestQueryTraffic_IsTheRateBetweenRowsInMegabitsAndAGapWhereItCannotBeKnown(
 		}
 	}
 
-	if got := value(out, 1); math.Abs(got-0.1) > 1e-9 || value(out, 2) != 0 {
+	if got := value(out, 1); math.Abs(got-1e5) > 1e-6 || value(out, 2) != 0 {
 		t.Errorf("rate out: %v %v", got, value(out, 2))
 	}
 
@@ -126,7 +126,7 @@ func TestQueryTraffic_TheFirstRowIsComparedWithTheSampleBeforeTheRange(t *testin
 
 	response, err := queryTraffic(context.Background(), repo, request(100, 1), time.Minute)
 
-	if err != nil || math.Abs(value(response.Columns[0], 0)-1) > 1e-9 {
+	if err != nil || math.Abs(value(response.Columns[0], 0)-1e6) > 1e-6 {
 		t.Errorf("%v %+v", err, response.Columns)
 	}
 }
@@ -157,8 +157,8 @@ func TestQueryTraffic_RowsThatFillTheLimitAreReadAgainAsBucketsAndTheirRealTimes
 		}
 	}
 
-	// 112.5 MB in 15 minutes is 1 Mbps.
-	if got := value(response.Columns[0], 1); math.Abs(got-1) > 1e-9 {
+	// 112.5 MB in 15 minutes is 1 Mbps, 1,000,000 bits per second.
+	if got := value(response.Columns[0], 1); math.Abs(got-1e6) > 1e-6 {
 		t.Errorf("rate: %v", got)
 	}
 

@@ -251,12 +251,14 @@ func TestDetailInterfaces_HaveThePathsOfTheirChartsAndAnInterfaceWithNoIdHasNone
 
 func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *testing.T) {
 	var series []struct {
-		Name  string `json:"name"`
-		Scale string `json:"scale"`
+		Name    string `json:"name"`
+		Scale   string `json:"scale"`
+		Convert string `json:"convert"`
 	}
 
+	// The rates are in bits per second, which the chart shows in the unit that suits them.
 	if err := json.Unmarshal([]byte(trafficSeries), &series); err != nil || len(series) != 2 || series[0].Name != "rate_in" ||
-		series[1].Name != "rate_out" || series[0].Scale != series[1].Scale {
+		series[1].Name != "rate_out" || series[0].Scale != series[1].Scale || series[0].Convert != "bits" || series[1].Convert != "bits" {
 		t.Errorf("the traffic series: %v %+v", err, series)
 	}
 
@@ -338,8 +340,8 @@ func TestHostDetailRenderer_EachInterfaceHasALegendForItsTrafficChart(t *testing
 	page := mustRenderDetail(t, hostState())
 
 	for _, want := range []string{
-		`class="legend-line" style="border-top-color: #1c7ed6"></span>Received (Mbps)`,
-		`class="legend-line" style="border-top-color: #e8590c"></span>Sent (Mbps)`,
+		`class="legend-line" style="border-top-color: #1c7ed6"></span>Received`,
+		`class="legend-line" style="border-top-color: #e8590c"></span>Sent`,
 	} {
 		if strings.Count(page, want) != 2 {
 			t.Errorf("a legend for each of the two interfaces, with %q:\n%s", want, page)

@@ -50,14 +50,14 @@ var pingLegend = []legendKey{
 
 // trafficLegend is the legend of the traffic chart of an interface, in the order of trafficSeries.
 var trafficLegend = []legendKey{
-	{Label: "Received (Mbps)", Color: "#1c7ed6"},
-	{Label: "Sent (Mbps)", Color: "#e8590c"},
+	{Label: "Received", Color: "#1c7ed6"},
+	{Label: "Sent", Color: "#e8590c"},
 }
 
 // trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the
-// columns of the traffic source.
-const trafficSeries = `[{"name":"rate_in","label":"Received (Mbps)","color":"#1c7ed6","axis":"left","scale":"rate"},` +
-	`{"name":"rate_out","label":"Sent (Mbps)","color":"#e8590c","axis":"left","scale":"rate"}]`
+// columns of the traffic source, which are in bits per second: the chart shows them in the unit that suits what is in view (convert).
+const trafficSeries = `[{"name":"rate_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"rate","convert":"bits"},` +
+	`{"name":"rate_out","label":"Sent","color":"#e8590c","axis":"left","scale":"rate","convert":"bits"}]`
 
 // interfaceDailyColumns are the columns of the table of days of an interface: the day, and the bytes received and sent.
 const interfaceDailyColumns = `[{"name":"time","label":"Day","format":"day"},` +

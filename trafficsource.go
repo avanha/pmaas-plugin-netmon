@@ -14,9 +14,6 @@ import (
 	"github.com/avanha/pmaas-spi/tracking"
 )
 
-// bitsPerMegabit is what the rates of the traffic source are in units of: a megabit is a million bits, as for a link's speed.
-const bitsPerMegabit = 1e6
-
 // trafficFields are the stored fields that give the traffic between samples. The last of them is the time of the row, which a bucket
 // of rows is read by the last of, so that the time between the samples of two buckets is the real one.
 var trafficFields = []string{"BytesIn", "BytesOut", "HostUptimeSeconds", "Speed", "LastUpdateTime"}
@@ -229,14 +226,14 @@ func queryTraffic(
 		in[i], out[i] = math.NaN(), math.NaN()
 
 		if step.Known {
-			in[i] = traffic.BitsPerSecond(step.Delta.BytesIn, step.Elapsed) / bitsPerMegabit
-			out[i] = traffic.BitsPerSecond(step.Delta.BytesOut, step.Elapsed) / bitsPerMegabit
+			in[i] = traffic.BitsPerSecond(step.Delta.BytesIn, step.Elapsed)
+			out[i] = traffic.BitsPerSecond(step.Delta.BytesOut, step.Elapsed)
 		}
 	}
 
 	return spi.DataResponse{Times: times, Columns: []spi.DataColumn{
-		{Name: "rate_in", Unit: "Mbps", Values: spi.Values(in)},
-		{Name: "rate_out", Unit: "Mbps", Values: spi.Values(out)},
+		{Name: "rate_in", Unit: "bps", Values: spi.Values(in)},
+		{Name: "rate_out", Unit: "bps", Values: spi.Values(out)},
 	}}, nil
 }
 
