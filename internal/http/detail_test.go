@@ -348,3 +348,32 @@ func TestHostDetailRenderer_EachInterfaceHasALegendForItsTrafficChart(t *testing
 		}
 	}
 }
+
+func TestHostDetailRenderer_TheTrafficLegendAndTheMarkersLegendAreOneLineUnderTheMarkers(t *testing.T) {
+	page := mustRenderDetail(t, hostState())
+
+	chart := strings.Index(page, `source=traffic"`)
+	markers := strings.Index(page[chart:], `class="pmaas-markers detail-markers"`) + chart
+	legend := strings.Index(page[markers:], `<div class="chart-legend">`) + markers
+
+	if chart < 0 || markers < chart || legend < markers {
+		t.Fatalf("the chart, then the markers, then one legend:\n%s", page)
+	}
+
+	if strings.Contains(page[chart:markers], "chart-legend") {
+		t.Error("no legend between the chart and the markers")
+	}
+
+	line := page[legend : legend+strings.Index(page[legend:], "</div>")]
+	last := -1
+
+	for _, want := range []string{`</span>Received `, `</span>Sent `, `class="marker-key"></span>IP changed`} {
+		at := strings.Index(line, want)
+
+		if at < 0 || at < last {
+			t.Errorf("the legend lacks %q, or has it out of order:\n%s", want, line)
+		}
+
+		last = at
+	}
+}

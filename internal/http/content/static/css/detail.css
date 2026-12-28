@@ -211,9 +211,9 @@
 }
 
 /* Things that happened at a time, such as an address that changed: a mark of the same width wherever it is, on a strip that lines up
-   with the plot. */
+   with the plot. The chart above has a left axis of 64 pixels and no right one, and uPlot leaves half of that, 32, on the right. */
 .netmon-detail .detail-markers {
-    margin: 0.2rem 64px 0;
+    margin: 0.2rem 32px 0 64px;
 }
 
 .netmon-detail .marker-bar {
@@ -235,7 +235,7 @@
     display: inline-block;
     width: 3px;
     height: 0.8rem;
-    margin-right: 0.3rem;
+    margin: 0 0.3rem 0 0.8rem;
     vertical-align: middle;
     background: #7048e8;
 }
