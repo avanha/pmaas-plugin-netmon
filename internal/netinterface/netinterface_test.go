@@ -1,6 +1,7 @@
 package netinterface
 
 import (
+	"log/slog"
 	"net"
 	"slices"
 	"testing"
@@ -184,5 +185,69 @@ func TestRestore_AddressListStoredInAnOlderOrderDoesNotLookLikeAChange(t *testin
 
 	if len(events) != 0 {
 		t.Errorf("the same addresses must not raise an address change event: %v", events)
+	}
+}
+
+func TestUpdateTrafficStats_ADeviceThatHasHadHighCapacityCountersIsNotReadFromTheLowOnesWhenAPollLacksThem(t *testing.T) {
+	const big = 140_000_000_000
+
+	n := &NetInterface{log: slog.Default(), id: "eth0"}
+	n.data.LastUpdateTime = time.Date(2026, 12, 9, 20, 52, 41, 0, time.UTC)
+	var events []any
+
+	n.updateTrafficStats(time.Time{}, &common.IfData{HCInOctets: big, HCOutOctets: big, InOctets: 1, OutOctets: 1}, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if !n.highCapacity || n.data.BytesIn != big {
+		t.Fatalf("the device has them: %+v", n.data)
+	}
+
+	// The next poll has only the counters of 32 bits, which are the lowest bits of the others.
+	previous := n.data.LastUpdateTime
+	n.data.LastUpdateTime = previous.Add(65 * time.Second)
+	events = nil
+
+	n.updateTrafficStats(previous, &common.IfData{InOctets: uint32(big % (1 << 32)), OutOctets: uint32(big % (1 << 32))}, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if n.data.BytesIn != big || n.data.BytesOut != big || len(events) != 0 {
+		t.Errorf("the counters are as they were, and nothing happened: %+v %v", n.data, events)
+	}
+
+	// The next one that has them is counted from the last that did.
+	previous = n.data.LastUpdateTime
+	n.data.LastUpdateTime = previous.Add(55 * time.Second)
+
+	n.updateTrafficStats(previous, &common.IfData{HCInOctets: big + 1000, HCOutOctets: big + 2000}, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if n.data.BytesIn != big+1000 || n.data.BytesOut != big+2000 {
+		t.Errorf("counted again: %+v", n.data)
+	}
+}
+
+func TestUpdateTrafficStats_ADeviceWithOnlyLowCountersIsReadFromThem(t *testing.T) {
+	n := &NetInterface{log: slog.Default(), id: "eth0"}
+	var events []any
+
+	n.updateTrafficStats(time.Time{}, &common.IfData{InOctets: 500, OutOctets: 700}, &netmonevents.HostInterfaceEvent{}, &events)
+
+	if n.highCapacity || n.data.BytesIn != 500 || n.data.BytesOut != 700 {
+		t.Errorf("a device that has no 64-bit counters has the others: %+v", n.data)
+	}
+}
+
+func TestApplyRestored_CountersAboveWhat32BitsHoldSayTheDeviceHasHighCapacityOnes(t *testing.T) {
+	n := &NetInterface{log: slog.Default()}
+
+	n.applyRestored(restoredState{last: tracking.DataSample{Data: data.NetInterfaceData{BytesIn: 5_000_000_000}}})
+
+	if !n.highCapacity {
+		t.Error("a counter that has been above 32 bits is a 64-bit counter")
+	}
+
+	other := &NetInterface{log: slog.Default()}
+
+	other.applyRestored(restoredState{last: tracking.DataSample{Data: data.NetInterfaceData{BytesIn: 5}}})
+
+	if other.highCapacity {
+		t.Error("nothing says it has")
 	}
 }

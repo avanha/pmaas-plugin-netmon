@@ -153,6 +153,9 @@ func readItems(
 		}
 	}
 
+	// A row that is a bad reading between two good ones (see traffic.IsGlitch) is not traffic, and nor is the climb back from it.
+	read.items = traffic.MarkGlitches(read.items)
+
 	return read, nil
 }
 
@@ -302,15 +305,21 @@ func queryInterfaceDaily(
 
 // previousSample is the sample that the item at the index is compared with: the one before it, or the baseline for the first.
 func previousSample(items []traffic.Item, baseline *traffic.Sample, index int) *traffic.Sample {
-	if index == 0 {
+	before := index - 1
+
+	for before >= 0 && items[before].Glitch {
+		before--
+	}
+
+	if before < 0 {
 		return baseline
 	}
 
-	if !items[index-1].Present {
+	if !items[before].Present {
 		return nil
 	}
 
-	return &items[index-1].Sample
+	return &items[before].Sample
 }
 
 // counterStartedAgain is whether a counter began again from zero in the bucket: the delta says the host restarted, or a counter in the

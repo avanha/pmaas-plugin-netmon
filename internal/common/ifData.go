@@ -46,6 +46,12 @@ type IfData struct {
 	IpAddresses        []IpMapEntry
 }
 
+// HasHighCapacityCounters is whether the poll has a 64-bit counter of the octets, which a device that has them answers with. A poll
+// that does not may have come from a device that has none, or from an answer that was cut short.
+func (ifd *IfData) HasHighCapacityCounters() bool {
+	return ifd.HCInOctets != 0 || ifd.HCOutOctets != 0
+}
+
 func (ifd *IfData) GetInOctets() uint64 {
 	if ifd.HCInOctets != 0 {
 		return ifd.HCInOctets

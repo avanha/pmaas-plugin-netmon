@@ -84,7 +84,12 @@ func increase(previous counterSample, current counterSample) (increase [counterC
 func sumPairs(baseline counterSample, samples []counterSample) (total [counterCount]uint64, ok bool) {
 	previous := baseline
 
-	for _, sample := range samples {
+	for i, sample := range samples {
+		// A row that is a bad reading between two good ones is not counted, and nor is the climb back from it (see traffic.IsGlitch).
+		if i+1 < len(samples) && traffic.IsGlitch(previous.traffic(), sample.traffic(), samples[i+1].traffic()) {
+			continue
+		}
+
 		if step, valid := increase(previous, sample); valid {
 			for i := range total {
 				total[i] += step[i]

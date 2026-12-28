@@ -6,6 +6,9 @@ import "time"
 type Item struct {
 	Sample  Sample
 	Present bool
+	// Glitch is true for a sample that is a bad reading (see MarkGlitches). It has no step, and the one after it is compared with the
+	// one before it.
+	Glitch bool
 }
 
 // Step is the traffic since the item before.
@@ -29,12 +32,22 @@ func Steps(items []Item, baseline *Sample, maxGap time.Duration) []Step {
 			continue
 		}
 
+		if item.Glitch {
+			continue
+		}
+
 		var previous *Sample
 
-		if i == 0 {
+		before := i - 1
+
+		for before >= 0 && items[before].Glitch {
+			before--
+		}
+
+		if before < 0 {
 			previous = baseline
-		} else if items[i-1].Present {
-			previous = &items[i-1].Sample
+		} else if items[before].Present {
+			previous = &items[before].Sample
 		}
 
 		if previous == nil {
@@ -73,7 +86,7 @@ func Total(baseline Sample, items []Item) (in uint64, out uint64, ok bool) {
 	previous := baseline
 
 	for _, item := range items {
-		if !item.Present {
+		if !item.Present || item.Glitch {
 			continue
 		}
 

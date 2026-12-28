@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/avanha/pmaas-plugin-netmon/data"
@@ -201,6 +202,8 @@ func samplesFromSeries(series tracking.Series) []traffic.Sample {
 func replayRates(samples []traffic.Sample) data.NetInterfaceData {
 	var ring data.NetInterfaceData
 
+	samples = traffic.DropGlitches(samples)
+
 	for i := 1; i < len(samples); i++ {
 		recordRate(&ring, samples[i].Time.Sub(samples[i-1].Time), traffic.Between(samples[i-1], samples[i]))
 	}
@@ -225,6 +228,8 @@ func (n *NetInterface) applyRestored(state restoredState) {
 	d.IpAddresses = stored.IpAddresses
 	sortIps(d.IpAddresses)
 	d.LastIpAddressesChangeTime = stored.LastIpAddressesChangeTime
+	// A counter that has been above what 32 bits hold is a 64-bit counter, and the device is known to have them (see highCapacity).
+	n.highCapacity = stored.BytesIn > math.MaxUint32 || stored.BytesOut > math.MaxUint32
 	d.BytesIn = stored.BytesIn
 	d.BytesOut = stored.BytesOut
 	d.PacketsIn = stored.PacketsIn
@@ -286,6 +291,9 @@ func readMonthTotals(ctx context.Context, historyRepo tracking.TrackableHistoryR
 
 	var previous *traffic.Sample
 
+	// A bad reading is held until the next sample, which may be on the next day, has said whether it was (see traffic.Filter).
+	var filter traffic.Filter
+
 	for dayStart := monthStart; !dayStart.After(until); dayStart = time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day()+1, 0, 0, 0, 0, dayStart.Location()) {
 		dayEnd := time.Date(dayStart.Year(), dayStart.Month(), dayStart.Day()+1, 0, 0, 0, 0, dayStart.Location()).Add(-time.Nanosecond)
 
@@ -299,7 +307,22 @@ func readMonthTotals(ctx context.Context, historyRepo tracking.TrackableHistoryR
 			return nil, series.Error
 		}
 
+		var released []traffic.Sample
+
 		for _, sample := range samplesFromSeries(series.Result) {
+			if good, ok := filter.Push(sample); ok {
+				released = append(released, good)
+			}
+		}
+
+		// The last day has no next sample to judge the held one by, which is then taken as good.
+		if !dayEnd.Before(until) {
+			if good, ok := filter.Flush(); ok {
+				released = append(released, good)
+			}
+		}
+
+		for _, sample := range released {
 			if previous != nil {
 				delta := traffic.Between(*previous, sample)
 

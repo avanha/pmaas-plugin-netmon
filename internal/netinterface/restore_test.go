@@ -628,3 +628,33 @@ func TestRestore_ADerivedAddressChangeTimeReachesTheInterfaceAndIsNotResetByTheF
 		t.Errorf("an unchanged address must keep its derived change time, got %v", got.LastIpV4AddressChangeTime)
 	}
 }
+
+func TestReadMonthTotals_ARowReadAsItsLowestBitsIsNotCountedAndNeitherIsTheClimbBack(t *testing.T) {
+	start := time.Date(2026, 12, 1, 23, 58, 0, 0, time.Local)
+	const big = 140_000_000_000
+
+	// The bad reading is the last of the first day, and what says it was is on the second.
+	samples := []traffic.Sample{
+		{Time: start, BytesIn: big, BytesOut: big},
+		{Time: start.Add(time.Minute), BytesIn: big + 1000, BytesOut: big + 1000},
+		{Time: start.Add(90 * time.Second), BytesIn: 2_800_000_000, BytesOut: 2_700_000_000},
+		{Time: start.Add(3 * time.Minute), BytesIn: big + 3000, BytesOut: big + 3000},
+	}
+	until := samples[len(samples)-1].Time
+
+	totals, err := readMonthTotals(context.Background(), &fakeRepo{samples: samples}, until)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var in uint64
+
+	for _, day := range totals {
+		in += day.in
+	}
+
+	if in != 3000 {
+		t.Errorf("in: %d, want 3000", in)
+	}
+}

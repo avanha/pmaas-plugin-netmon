@@ -59,6 +59,10 @@ type NetInterface struct {
 	// first poll, so that the first poll measures the traffic since then, and the interface does not look as if it had
 	// been polled before it has been.
 	baselineTime time.Time
+	// highCapacity is whether the device has been seen to have 64-bit counters, which are used from then on. A poll that does not have
+	// them then is not a device that has none, it is an answer that was cut short, and its 32-bit counters, which are the lowest 32 bits
+	// of the others, would look like a counter that went back and then forward again.
+	highCapacity bool
 }
 
 func (n *NetInterface) Id() string {
@@ -280,6 +284,14 @@ func (n *NetInterface) updateTrafficStats(
 	ifData *common.IfData,
 	hostInterfaceEvent *netmonevents.HostInterfaceEvent,
 	events *[]any) {
+	if ifData.HasHighCapacityCounters() {
+		n.highCapacity = true
+	} else if n.highCapacity {
+		n.log.Warn("the poll has no 64-bit counters, which the device has had: its traffic was not counted", "interface", n.id)
+
+		return
+	}
+
 	currentBytesIn := n.data.BytesIn
 	currentBytesOut := n.data.BytesOut
 	currentPacketsIn := n.data.PacketsIn

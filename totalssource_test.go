@@ -191,3 +191,29 @@ func TestTotalBucketWidth_IsAsNarrowAsItCanBeWithinTheMostBuckets(t *testing.T) 
 		t.Errorf("%v", got)
 	}
 }
+
+func TestQueryTotals_ARowReadAsItsLowestBitsIsNotCountedAndNeitherIsTheClimbBack(t *testing.T) {
+	const big = 140_000_000_000
+
+	times := []time.Time{minute(0), minute(15)}
+	rows := []counterRow{{big + 1000, big + 1000, 0, 0, 0, 0}, {big + 3000, big + 3000, 0, 0, 0, 0}}
+	// The lowest of the second bucket is the bad reading, which looks like a reset.
+	lows := []counterRow{{big + 900, big + 900, 0, 0, 0, 0}, {2_800_000_000, 2_700_000_000, 0, 0, 0, 0}}
+	rawTimes := []time.Time{minute(16), minute(17), minute(18), minute(29)}
+	raw := []counterRow{{big + 1500, big + 1500, 0, 0, 0, 0}, {2_800_000_000, 2_700_000_000, 0, 0, 0, 0}, {big + 1600, big + 1600, 0, 0, 0, 0}, {big + 3000, big + 3000, 0, 0, 0, 0}}
+	repo := &trafficRepo{
+		bucketed: tracking.ResultOrError[tracking.Series]{Result: totalSeries(times, rows, lows)},
+		raw:      tracking.ResultOrError[tracking.Series]{Result: totalSeries(rawTimes, raw, nil)},
+		baseline: totalsBaseline(minute(-1), counterRow{big, big, 0, 0, 0, 0}),
+	}
+
+	response, err := queryTotals(context.Background(), repo, totalsRequest(30), minute(1000))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := totalOf(response, "bytes_in"); got != 3000 {
+		t.Errorf("bytes in: %v, want 3000", got)
+	}
+}

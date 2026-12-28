@@ -383,3 +383,30 @@ func TestCounterStartedAgain_IsAHostRestartOrALowestCounterBelowTheLastOneBefore
 		}
 	}
 }
+
+func TestQueryInterfaceDaily_ARowThatWasReadAsItsLowestBitsIsNotATrafficOfTheDayAndNeitherIsTheClimbBack(t *testing.T) {
+	const base = 140_000_000_000
+
+	day1, day2, day3 := minute(0), minute(24*60), minute(48*60)
+	// The lowest counter of day 2 is the bad reading, which looks like a reset and has the day added up from its rows.
+	bucketed := dailySeries([]time.Time{day1, day2, day3}, []int64{base + 1000, base + 3000, base + 4000}, []int64{base, 2_800_000_000, base + 3500})
+	rows := []time.Time{day2.Add(time.Minute), day2.Add(2 * time.Minute), day2.Add(3 * time.Minute), day2.Add(24*time.Hour - time.Minute)}
+	repo := &trafficRepo{
+		bucketed: tracking.ResultOrError[tracking.Series]{Result: bucketed},
+		raw: tracking.ResultOrError[tracking.Series]{Result: counters(rows, nil,
+			[]int64{base + 1500, 2_800_000_000, base + 1600, base + 3000}, []int64{base + 1500, 2_700_000_000, base + 1600, base + 3000})},
+		baseline: &tracking.DataSample{LastUpdateTime: day1.Add(-time.Minute), Data: data.NetInterfaceData{BytesIn: base, BytesOut: base}},
+	}
+
+	response, err := queryInterfaceDaily(context.Background(), repo, request(100, 72), time.Minute)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []float64{1000, 2000, 1000} {
+		if got := value(response.Columns[0], i); got != want {
+			t.Errorf("day %d: got %v, want %v", i+1, got, want)
+		}
+	}
+}
