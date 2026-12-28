@@ -76,8 +76,15 @@
         {{end}}
         <div class="chart-legend">{{range $.TrafficLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}{{if .IpChangesPath}}<span class="marker-key"></span>IP changed{{end}}</div>
         <h4 class="detail-subtitle">By day</h4>
-        <div class="pmaas-chart" data-url="{{.DailyPath | html}}" data-default-range="24h" data-fit-axes="true" data-day-bars="true" data-series="{{$.DailySeries | html}}"></div>
-        <div class="chart-legend">{{range $.DailyLegend}}<span class="legend-box" style="background: {{.Color | html}}"></span>{{.Label | html}} {{end}}</div>
+        <div class="pmaas-switch" data-max-days="3">
+            <div data-view="short">
+                <div class="pmaas-table detail-daily" data-url="{{.DailyPath | html}}" data-columns="{{$.DailyColumns | html}}"></div>
+            </div>
+            <div data-view="long">
+                <div class="pmaas-chart" data-url="{{.DailyPath | html}}" data-default-range="24h" data-fit-axes="true" data-day-bars="true" data-series="{{$.DailySeries | html}}"></div>
+                <div class="chart-legend">{{range $.DailyLegend}}<span class="legend-box" style="background: {{.Color | html}}"></span>{{.Label | html}} {{end}}</div>
+            </div>
+        </div>
         {{end}}
     </div>
     {{end}}

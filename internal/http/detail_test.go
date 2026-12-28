@@ -401,9 +401,22 @@ func TestHostDetailRenderer_EachInterfaceHasAChartOfDaysWithItsLegendAndNoTable(
 		}
 	}
 
-	for _, unwanted := range []string{"pmaas-table", "detail-daily"} {
-		if strings.Contains(page, unwanted) {
-			t.Errorf("the table of days is gone (%q)", unwanted)
-		}
+	// A range of a day or two has the table of the days instead, which is the first side of a switch, and the chart the second.
+	if strings.Count(page, `class="pmaas-switch" data-max-days="3"`) != 2 || strings.Count(page, `class="pmaas-table detail-daily"`) != 2 {
+		t.Errorf("a switch between the table and the chart for each of the two interfaces:\n%s", page)
+	}
+
+	attribute := page[strings.Index(page, `data-columns="`)+len(`data-columns="`):]
+	attribute = html.UnescapeString(attribute[:strings.Index(attribute, `"`)])
+
+	var columns []struct{ Name, Label, Format string }
+
+	if err := json.Unmarshal([]byte(attribute), &columns); err != nil || len(columns) != 3 || columns[0].Format != "day" ||
+		columns[1].Name != "bytes_in" || columns[1].Format != "bytes" || columns[2].Name != "bytes_out" || columns[2].Format != "bytes" {
+		t.Errorf("the columns of the table of days: %v %q", err, attribute)
+	}
+
+	if strings.Index(page, `data-view="short"`) > strings.Index(page, `data-view="long"`) {
+		t.Error("the table is on the short side, which comes first")
 	}
 }

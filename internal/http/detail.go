@@ -101,7 +101,9 @@ type detailPage struct {
 	TrafficSeries string
 	TrafficLegend []legendKey
 	DailySeries   string
-	DailyLegend   []legendKey
+	// DailyColumns is the table of days that a short range has instead of the chart, as the page's script reads it.
+	DailyColumns string
+	DailyLegend  []legendKey
 }
 
 // hostDetailRendererFactory makes the renderer of the page of a host. It is given a spi.EntityDetail, whose value is the host with its
@@ -133,7 +135,7 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 		if err := page.Instance.Execute(w, detailPage{
 			EntityId: detail.EntityId, Name: detail.Name, CurrentPath: spi.EntityDataPath(detail.EntityId, entities.CurrentSource),
 			PingPath: spi.EntityDataPath(detail.EntityId, entities.PingSource), StatePath: spi.EntityDataPath(detail.EntityId, entities.StateSource),
-			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, TrafficLegend: trafficLegend, DailySeries: dailySeries, DailyLegend: dailyLegend,
+			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, TrafficLegend: trafficLegend, DailySeries: dailySeries, DailyColumns: dailyColumns, DailyLegend: dailyLegend,
 		}); err != nil {
 			return fmt.Errorf("unable to execute detail template: %w", err)
 		}
@@ -163,3 +165,6 @@ func detailInterfaces(interfaces []*hostInterfaceWithRenderer) []detailInterface
 
 	return result
 }
+
+// dailyColumns is the table of days that a range of a day or two has instead of the bar chart: the day, and the data received and sent.
+const dailyColumns = `[{"name":"time","label":"Day","format":"day"},{"name":"bytes_in","label":"Received","format":"bytes"},{"name":"bytes_out","label":"Sent","format":"bytes"}]`
