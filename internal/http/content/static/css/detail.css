@@ -125,10 +125,10 @@
 
 .netmon-detail .strip-segment.up,
 .netmon-detail .strip-key.up {
-    background: #ffffff;
+    background: #e7f5ff;
 }
 
-/* White does not show against the page, so its key has an outline. */
+/* A very light blue does not show well against the page either, so its key has an outline. */
 .netmon-detail .strip-key.up {
     border: 1px solid #adb5bd;
 }
