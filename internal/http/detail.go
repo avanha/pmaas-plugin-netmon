@@ -19,6 +19,7 @@ var detailTemplate = spi.TemplateInfo{
 	FuncMap: template.FuncMap{
 		"FormatBytes": FormatBytes,
 		"FormatBits":  FormatBits,
+		"FormatSpeed": FormatSpeed,
 	},
 }
 
@@ -63,12 +64,14 @@ const interfaceDailyColumns = `[{"name":"time","label":"Day","format":"day"},` +
 	`{"name":"bytes_in","label":"Received","format":"bytes"},` +
 	`{"name":"bytes_out","label":"Sent","format":"bytes"}]`
 
-// detailInterface is an interface on the page of its host: its data, and where its charts get their data. An interface that has no
+// detailInterface is an interface on the page of its host: its data, and where its charts, markers and totals get their data. An interface that has no
 // entity id, because it could not be registered, has no charts.
 type detailInterface struct {
-	Interface   *hostInterfaceWithRenderer
-	TrafficPath string
-	DailyPath   string
+	Interface     *hostInterfaceWithRenderer
+	TrafficPath   string
+	DailyPath     string
+	IpChangesPath string
+	TotalsPath    string
 }
 
 // detailPage is what the detail template is given.
@@ -144,6 +147,8 @@ func detailInterfaces(interfaces []*hostInterfaceWithRenderer) []detailInterface
 		if id := item.NetInterface.PmaasEntityId; id != "" {
 			result[i].TrafficPath = spi.EntityDataPath(id, entities.TrafficSource)
 			result[i].DailyPath = spi.EntityDataPath(id, entities.InterfaceDailySource)
+			result[i].IpChangesPath = spi.EntityDataPath(id, entities.IpChangesSource)
+			result[i].TotalsPath = spi.EntityDataPath(id, entities.InterfaceTotalsSource)
 		}
 	}
 

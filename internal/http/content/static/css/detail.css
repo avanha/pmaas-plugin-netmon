@@ -209,3 +209,37 @@
 .netmon-detail .legend-line.dashed {
     border-top-style: dashed;
 }
+
+/* Things that happened at a time, such as an address that changed: a mark of the same width wherever it is, on a strip that lines up
+   with the plot. */
+.netmon-detail .detail-markers {
+    margin: 0.2rem 64px 0;
+}
+
+.netmon-detail .marker-bar {
+    position: relative;
+    height: 1.1rem;
+    background: #f1f3f5;
+}
+
+.netmon-detail .marker {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    margin-left: -1px;
+    background: #7048e8;
+}
+
+.netmon-detail .marker-key {
+    display: inline-block;
+    width: 3px;
+    height: 0.8rem;
+    margin-right: 0.3rem;
+    vertical-align: middle;
+    background: #7048e8;
+}
+
+.netmon-detail .detail-interface-period {
+    margin-top: 0.4rem;
+}

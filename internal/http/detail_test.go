@@ -40,7 +40,7 @@ func hostState() data.HostData {
 	return data.HostData{
 		Name: "router", PmaasEntityId: hostId,
 		NetInterfaceDataList: []data.NetInterfaceData{
-			{PmaasEntityId: "if-b", Name: "wan", PhysAddress: "aa:bb", BytesIn: 2048, BytesOut: 512, ErrorsIn: 7}, {PmaasEntityId: "if-a", Name: "lan"},
+			{PmaasEntityId: "if-b", Name: "wan", PhysAddress: "aa:bb", Speed: 100_000_000}, {PmaasEntityId: "if-a", Name: "lan"},
 		},
 	}
 }
@@ -134,14 +134,20 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 	// The interfaces are drawn by the page, in order of name, with their counters and no rate graph of the list's card.
 	for _, want := range []string{
 		`<span class="detail-interface-name">lan</span>`, `<span class="detail-interface-name">wan</span>`, `aa:bb`,
-		`<th>This month</th>`, `<td>2.0 KiB</td>`, `<td>512 B</td>`, `<th>Errors</th><td>0</td><td>7</td>`,
+		`<th>Now</th>`, `<th>Month to date</th>`, `<span class="stat-label">Speed</span><span class="stat-value">100.0 Mbps</span>`,
+		`<span class="stat-label">Speed</span><span class="stat-value">Unknown</span>`,
+		`class="pmaas-stats detail-interface-period" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.InterfaceTotalsSource)) + `"`,
+		`<th>Selected period</th>`, `data-stat="bytes_out" data-format="bytes"`, `data-stat="errors_in" data-format="count"`,
+		`data-stat="discards_out" data-format="count"`,
+		`class="pmaas-markers detail-markers" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.IpChangesSource)) + `" data-marker-name="IP changed"`,
+		`data-fit-axes="true"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q:\n%s", want, page)
 		}
 	}
 
-	for _, unwanted := range []string{"bar-graph", "graph-container", "entity-netmon-host-net-interface"} {
+	for _, unwanted := range []string{"bar-graph", "graph-container", "entity-netmon-host-net-interface", "<th>Total</th>", "<th>Packets</th>"} {
 		if strings.Contains(page, unwanted) {
 			t.Errorf("the page has the list's card (%q)", unwanted)
 		}
@@ -216,6 +222,16 @@ func TestHostDetailRenderer_RejectsAnEntityThatIsNotAHostDetail(t *testing.T) {
 	}
 }
 
+func TestFormatSpeed_IsTheSpeedOfALinkAndSaysSoWhenItIsOnlyALimitOrNotKnown(t *testing.T) {
+	for in, want := range map[uint64]string{
+		0: "Unknown", 10_000_000: "10.0 Mbps", 100_000_000: "100.0 Mbps", 1_000_000_000: "1.0 Gbps", 4294967295: "At least 4.3 Gbps", 10_000_000_000: "At least 4.3 Gbps",
+	} {
+		if got := FormatSpeed(in); got != want {
+			t.Errorf("%d: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestDetailInterfaces_HaveThePathsOfTheirChartsAndAnInterfaceWithNoIdHasNone(t *testing.T) {
 	interfaces := []*hostInterfaceWithRenderer{
 		{NetInterface: data.NetInterfaceData{PmaasEntityId: "if-a"}}, {NetInterface: data.NetInterfaceData{}},
@@ -223,11 +239,12 @@ func TestDetailInterfaces_HaveThePathsOfTheirChartsAndAnInterfaceWithNoIdHasNone
 
 	got := detailInterfaces(interfaces)
 
-	if got[0].TrafficPath != spi.EntityDataPath("if-a", entities.TrafficSource) || got[0].DailyPath != spi.EntityDataPath("if-a", entities.InterfaceDailySource) {
+	if got[0].TrafficPath != spi.EntityDataPath("if-a", entities.TrafficSource) || got[0].DailyPath != spi.EntityDataPath("if-a", entities.InterfaceDailySource) ||
+		got[0].IpChangesPath != spi.EntityDataPath("if-a", entities.IpChangesSource) || got[0].TotalsPath != spi.EntityDataPath("if-a", entities.InterfaceTotalsSource) {
 		t.Errorf("%+v", got[0])
 	}
 
-	if got[1].TrafficPath != "" || got[1].DailyPath != "" || got[1].Interface != interfaces[1] {
+	if got[1].TrafficPath != "" || got[1].DailyPath != "" || got[1].IpChangesPath != "" || got[1].TotalsPath != "" || got[1].Interface != interfaces[1] {
 		t.Errorf("no id, no charts: %+v", got[1])
 	}
 }

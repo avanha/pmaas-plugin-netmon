@@ -39,10 +39,11 @@
             <div class="stat-block"><span class="stat-label">MAC</span><span class="stat-value">{{.Interface.NetInterface.PhysAddress | html}}</span></div>
             {{end}}
             <div class="stat-block"><span class="stat-label">{{if gt (len .Interface.NetInterface.IpAddresses) 1}}IPs{{else}}IP{{end}}</span><span class="stat-value">{{if eq (len .Interface.NetInterface.IpAddresses) 0}}None{{else}}{{range $i, $ip := .Interface.NetInterface.IpAddresses}}{{if $i}}, {{end}}{{$ip | html}}{{end}}{{end}}</span></div>
+            <div class="stat-block"><span class="stat-label">Speed</span><span class="stat-value">{{FormatSpeed .Interface.NetInterface.Speed}}</span></div>
             <div class="stat-block"><span class="stat-label">Last IP change</span><span class="stat-value">{{if .Interface.NetInterface.LastIpV4AddressChangeTime.IsZero}}Never{{else}}{{.Interface.NetInterface.LastIpV4AddressChangeTime.Format "2006-01-02 3:04:05 PM"}}{{end}}</span></div>
         </div>
         <table class="detail-interface-totals">
-            <thead><tr><th></th><th>Sent</th><th>Received</th></tr></thead>
+            <thead><tr><th>Now</th><th>Sent</th><th>Received</th></tr></thead>
             <tbody>
                 <tr><th>Rate</th>
                     {{if .Interface.NetInterface.CurrentRateKnown}}
@@ -52,17 +53,29 @@
                     <td>&ndash;</td><td>&ndash;</td>
                     {{end}}
                 </tr>
-                <tr><th>This month</th><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesOut)}}</td><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesIn)}}</td></tr>
-                <tr><th>Total</th><td>{{FormatBytes .Interface.NetInterface.BytesOut}}</td><td>{{FormatBytes .Interface.NetInterface.BytesIn}}</td></tr>
-                <tr><th>Packets</th><td>{{.Interface.NetInterface.PacketsOut}}</td><td>{{.Interface.NetInterface.PacketsIn}}</td></tr>
-                <tr><th>Errors</th><td>{{.Interface.NetInterface.ErrorsOut}}</td><td>{{.Interface.NetInterface.ErrorsIn}}</td></tr>
-                <tr><th>Discards</th><td>{{.Interface.NetInterface.DiscardsOut}}</td><td>{{.Interface.NetInterface.DiscardsIn}}</td></tr>
+                <tr><th>Month to date</th><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesOut)}}</td><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesIn)}}</td></tr>
             </tbody>
         </table>
+        {{if .TotalsPath}}
+        <div class="pmaas-stats detail-interface-period" data-url="{{.TotalsPath | html}}">
+            <table class="detail-interface-totals">
+                <thead><tr><th>Selected period</th><th>Sent</th><th>Received</th></tr></thead>
+                <tbody>
+                    <tr><th>Data</th><td><span data-stat="bytes_out" data-format="bytes"></span></td><td><span data-stat="bytes_in" data-format="bytes"></span></td></tr>
+                    <tr><th>Errors</th><td><span data-stat="errors_out" data-format="count"></span></td><td><span data-stat="errors_in" data-format="count"></span></td></tr>
+                    <tr><th>Discards</th><td><span data-stat="discards_out" data-format="count"></span></td><td><span data-stat="discards_in" data-format="count"></span></td></tr>
+                </tbody>
+            </table>
+        </div>
+        {{end}}
         {{if .TrafficPath}}
         <h4 class="detail-subtitle">Traffic</h4>
-        <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-series="{{$.TrafficSeries | html}}"></div>
+        <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-fit-axes="true" data-series="{{$.TrafficSeries | html}}"></div>
         <div class="chart-legend">{{range $.TrafficLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}</div>
+        {{if .IpChangesPath}}
+        <div class="pmaas-markers detail-markers" data-url="{{.IpChangesPath | html}}" data-marker-name="IP changed" data-empty-text="No address changes in this period."></div>
+        <div class="chart-legend"><span class="marker-key"></span>IP changed</div>
+        {{end}}
         <h4 class="detail-subtitle">By day</h4>
         <div class="pmaas-table detail-daily" data-url="{{.DailyPath | html}}" data-columns="{{$.DailyColumns | html}}"></div>
         {{end}}

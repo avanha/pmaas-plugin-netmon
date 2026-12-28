@@ -3,6 +3,7 @@ package http
 import (
 	"embed"
 	"fmt"
+	"math"
 	"net/http"
 	"reflect"
 	"slices"
@@ -99,6 +100,19 @@ func FormatBits(bytes uint64) string {
 	}
 
 	return fmt.Sprintf("%.1f %s", float64(bits)/float64(div), dataRateSuffixes[exp+1])
+}
+
+// FormatSpeed is the speed of a link, given in bits per second. An agent that cannot count past 32 bits says 4294967295 for any link
+// that is at least that fast, which is not a speed but a limit, and no speed is not known.
+func FormatSpeed(bitsPerSecond uint64) string {
+	switch {
+	case bitsPerSecond == 0:
+		return "Unknown"
+	case bitsPerSecond >= math.MaxUint32:
+		return "At least " + FormatBits(math.MaxUint32/8) + "ps"
+	default:
+		return FormatBits(bitsPerSecond/8) + "ps"
+	}
 }
 
 func FormatBytes(bytes uint64) string {

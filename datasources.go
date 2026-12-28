@@ -40,6 +40,8 @@ func (p *plugin) registerDataSources() {
 	p.container.RegisterEntityDataSource(entities.HostType, entities.StateSource, p.stateDataSource)
 	p.container.RegisterEntityDataSource(entities.NetworkInterfaceType, entities.TrafficSource, p.trafficDataSource)
 	p.container.RegisterEntityDataSource(entities.NetworkInterfaceType, entities.InterfaceDailySource, p.interfaceDailyDataSource)
+	p.container.RegisterEntityDataSource(entities.NetworkInterfaceType, entities.IpChangesSource, p.ipChangesDataSource)
+	p.container.RegisterEntityDataSource(entities.NetworkInterfaceType, entities.InterfaceTotalsSource, p.interfaceTotalsDataSource)
 }
 
 // findHost finds the host with the PMAAS id. It runs on the plugin goroutine, which owns the hosts.

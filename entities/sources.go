@@ -16,4 +16,8 @@ const (
 	TrafficSource = "traffic"
 	// InterfaceDailySource is the bytes the interface received and sent on each day of the range.
 	InterfaceDailySource = "interface_daily"
+	// IpChangesSource is a row for each time the addresses of the interface changed in the range, with the new addresses as its label.
+	IpChangesSource = "ip_changes"
+	// InterfaceTotalsSource is what the interface received and sent, and its errors and discards, over the range, in one row.
+	InterfaceTotalsSource = "interface_totals"
 )

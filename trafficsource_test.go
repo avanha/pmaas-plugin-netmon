@@ -21,6 +21,15 @@ type trafficRepo struct {
 	bucketed tracking.ResultOrError[tracking.Series]
 	baseline *tracking.DataSample
 	queries  []tracking.RangeQuery
+
+	transitions      tracking.ResultOrError[tracking.Transitions]
+	transitionsQuery tracking.TransitionsQuery
+}
+
+func (r *trafficRepo) Transitions(_ context.Context, query tracking.TransitionsQuery) tracking.ResultOrError[tracking.Transitions] {
+	r.transitionsQuery = query
+
+	return r.transitions
 }
 
 func (r *trafficRepo) Range(_ context.Context, query tracking.RangeQuery) tracking.ResultOrError[tracking.Series] {
@@ -231,7 +240,7 @@ func TestQueryInterfaceDaily_IsTheBytesOfEachDayAndADayWhoseNeighborIsMissingIsN
 	}
 }
 
-func TestRegisterDataSources_TheInterfaceHasTheTrafficAndDailySources(t *testing.T) {
+func TestRegisterDataSources_TheInterfaceHasTheTrafficDailyAddressAndTotalsSources(t *testing.T) {
 	container := newFakeContainer(t)
 	instance := &plugin{container: container}
 
@@ -239,7 +248,9 @@ func TestRegisterDataSources_TheInterfaceHasTheTrafficAndDailySources(t *testing
 
 	got := container.dataSources[entities.NetworkInterfaceType]
 
-	if len(got) != 2 || got[0] != entities.TrafficSource || got[1] != entities.InterfaceDailySource {
+	want := []string{entities.TrafficSource, entities.InterfaceDailySource, entities.IpChangesSource, entities.InterfaceTotalsSource}
+
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] || got[3] != want[3] {
 		t.Errorf("%v", got)
 	}
 }
