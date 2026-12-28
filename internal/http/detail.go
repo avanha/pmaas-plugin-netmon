@@ -29,7 +29,23 @@ var detailTemplate = spi.TemplateInfo{
 const pingSeries = `[{"name":"rtt_average","label":"Round trip, average","color":"#1c7ed6","axis":"left","scale":"rtt"},` +
 	`{"name":"rtt_min","label":"Round trip, lowest","color":"#74c0fc","axis":"left","scale":"rtt","dash":true},` +
 	`{"name":"rtt_max","label":"Round trip, highest","color":"#1864ab","axis":"left","scale":"rtt","dash":true},` +
-	`{"name":"packet_loss","label":"Packet loss","color":"#e8590c","axis":"right"}]`
+	`{"name":"packet_loss","label":"Packet loss (right axis)","color":"#e8590c","axis":"right"}]`
+
+// legendKey is a line of a chart as its legend shows it: a short line of its color, solid or dashed, and its label.
+type legendKey struct {
+	Label string
+	Color string
+	Dash  bool
+}
+
+// pingLegend is the legend of the ping chart. It says what pingSeries says of each line, in the same order (a test checks that it does),
+// since the chart script draws no legend of its own.
+var pingLegend = []legendKey{
+	{Label: "Round trip, average", Color: "#1c7ed6"},
+	{Label: "Round trip, lowest", Color: "#74c0fc", Dash: true},
+	{Label: "Round trip, highest", Color: "#1864ab", Dash: true},
+	{Label: "Packet loss (right axis)", Color: "#e8590c"},
+}
 
 // trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the
 // columns of the traffic source.
@@ -59,6 +75,7 @@ type detailPage struct {
 	PingPath    string
 	StatePath   string
 	PingSeries  string
+	PingLegend  []legendKey
 
 	// Interfaces are the interfaces of the host, in order of name.
 	Interfaces []detailInterface
@@ -97,7 +114,7 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 		if err := page.Instance.Execute(w, detailPage{
 			EntityId: detail.EntityId, Name: detail.Name, CurrentPath: spi.EntityDataPath(detail.EntityId, entities.CurrentSource),
 			PingPath: spi.EntityDataPath(detail.EntityId, entities.PingSource), StatePath: spi.EntityDataPath(detail.EntityId, entities.StateSource),
-			PingSeries: pingSeries, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, DailyColumns: interfaceDailyColumns,
+			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, DailyColumns: interfaceDailyColumns,
 		}); err != nil {
 			return fmt.Errorf("unable to execute detail template: %w", err)
 		}

@@ -184,3 +184,26 @@
 .netmon-detail .detail-interface-totals thead th {
     color: #6c757d;
 }
+
+/* The legend of a chart: a short line of the color of each line, then its label. It lines up with the plot, as the strip legend does. */
+.netmon-detail .chart-legend {
+    margin: 0.3rem 64px 0.4rem;
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.netmon-detail .legend-line {
+    display: inline-block;
+    width: 1.4rem;
+    margin: 0 0.3rem 0 0.8rem;
+    vertical-align: middle;
+    border-top: 2px solid;
+}
+
+.netmon-detail .chart-legend .legend-line:first-child {
+    margin-left: 0;
+}
+
+.netmon-detail .legend-line.dashed {
+    border-top-style: dashed;
+}

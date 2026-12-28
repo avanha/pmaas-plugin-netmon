@@ -253,3 +253,47 @@ func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *t
 		t.Errorf("the daily columns: %v %+v", err, columns)
 	}
 }
+
+func TestPingLegend_SaysWhatThePingSeriesSaysOfEachLineInTheSameOrder(t *testing.T) {
+	var series []struct {
+		Label string `json:"label"`
+		Color string `json:"color"`
+		Dash  bool   `json:"dash"`
+	}
+
+	if err := json.Unmarshal([]byte(pingSeries), &series); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(series) != len(pingLegend) {
+		t.Fatalf("a key for each line: %d lines, %d keys", len(series), len(pingLegend))
+	}
+
+	for i, line := range series {
+		if key := pingLegend[i]; key.Label != line.Label || key.Color != line.Color || key.Dash != line.Dash {
+			t.Errorf("line %d: the chart has %+v, the legend has %+v", i, line, key)
+		}
+	}
+}
+
+func TestHostDetailRenderer_HasALegendForThePingChartUnderIt(t *testing.T) {
+	page := mustRenderDetail(t, hostState())
+
+	chart := strings.Index(page, `source=ping"`)
+	legend := strings.Index(page, `class="chart-legend"`)
+
+	if chart < 0 || legend < chart {
+		t.Fatalf("the legend follows the ping chart:\n%s", page)
+	}
+
+	for _, want := range []string{
+		`class="legend-line" style="border-top-color: #1c7ed6"></span>Round trip, average`,
+		`class="legend-line dashed" style="border-top-color: #74c0fc"></span>Round trip, lowest`,
+		`class="legend-line dashed" style="border-top-color: #1864ab"></span>Round trip, highest`,
+		`class="legend-line" style="border-top-color: #e8590c"></span>Packet loss (right axis)`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the legend lacks %q:\n%s", want, page)
+		}
+	}
+}
