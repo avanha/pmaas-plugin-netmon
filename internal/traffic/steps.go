@@ -1,0 +1,65 @@
+package traffic
+
+import "time"
+
+// Item is a point of a series of samples: a sample, or none for a stretch in which no row was stored.
+type Item struct {
+	Sample  Sample
+	Present bool
+}
+
+// Step is the traffic since the item before.
+type Step struct {
+	Delta Delta
+	// Elapsed is the time between the two samples, which is what a rate is of.
+	Elapsed time.Duration
+	// Known is false when it cannot be said what the traffic was: there is no sample, or none before it, or the samples are so far
+	// apart that what is between them is a time nothing was heard (the server was not running), or the delta is not valid.
+	Known bool
+}
+
+// Steps is the traffic between each item of a series and the one before it. The first item is compared with the baseline, a sample
+// from before the series, if there is one. Samples more than maxGap apart are not compared, since the traffic between them is spread
+// over a time in which there may have been none of it: a rate over it would be a guess that looks like a measurement.
+func Steps(items []Item, baseline *Sample, maxGap time.Duration) []Step {
+	steps := make([]Step, len(items))
+
+	for i, item := range items {
+		if !item.Present {
+			continue
+		}
+
+		var previous *Sample
+
+		if i == 0 {
+			previous = baseline
+		} else if items[i-1].Present {
+			previous = &items[i-1].Sample
+		}
+
+		if previous == nil {
+			continue
+		}
+
+		elapsed := item.Sample.Time.Sub(previous.Time)
+
+		if elapsed <= 0 || elapsed > maxGap {
+			continue
+		}
+
+		delta := Between(*previous, item.Sample)
+
+		if !delta.Valid {
+			continue
+		}
+
+		steps[i] = Step{Delta: delta, Elapsed: elapsed, Known: true}
+	}
+
+	return steps
+}
+
+// BitsPerSecond is the rate of a number of bytes moved in a time.
+func BitsPerSecond(bytes uint64, elapsed time.Duration) float64 {
+	return float64(bytes) * 8 / elapsed.Seconds()
+}

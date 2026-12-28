@@ -122,6 +122,9 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 		`class="pmaas-strip detail-strip" data-url="` + html.EscapeString(spi.EntityDataPath(hostId, entities.StateSource)) + `" data-states="up,down" data-names="Up,Down"`,
 		`class="strip-key up"`, `class="strip-key down"`, `class="strip-key nodata"`,
 		`>Interfaces</h3>`, `class="detail-interface"`,
+		`class="pmaas-chart" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.TrafficSource)) + `" data-default-range="24h"`,
+		`class="pmaas-table detail-daily" data-url="` + html.EscapeString(spi.EntityDataPath("if-b", entities.InterfaceDailySource)) + `"`,
+		`&#34;name&#34;:&#34;rate_in&#34;`, `&#34;format&#34;:&#34;bytes&#34;`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q:\n%s", want, page)
@@ -178,5 +181,43 @@ func TestHostDetailRenderer_RejectsAnEntityThatIsNotAHostDetail(t *testing.T) {
 
 	if err := renderer.StreamingRenderFunc(&out, spi.EntityDetail{Value: 3}); err == nil {
 		t.Error("the value is not a host")
+	}
+}
+
+func TestDetailInterfaces_HaveThePathsOfTheirChartsAndAnInterfaceWithNoIdHasNone(t *testing.T) {
+	interfaces := []*hostInterfaceWithRenderer{
+		{NetInterface: data.NetInterfaceData{PmaasEntityId: "if-a"}}, {NetInterface: data.NetInterfaceData{}},
+	}
+
+	got := detailInterfaces(interfaces)
+
+	if got[0].TrafficPath != spi.EntityDataPath("if-a", entities.TrafficSource) || got[0].DailyPath != spi.EntityDataPath("if-a", entities.InterfaceDailySource) {
+		t.Errorf("%+v", got[0])
+	}
+
+	if got[1].TrafficPath != "" || got[1].DailyPath != "" || got[1].Interface != interfaces[1] {
+		t.Errorf("no id, no charts: %+v", got[1])
+	}
+}
+
+func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *testing.T) {
+	var series []struct {
+		Name  string `json:"name"`
+		Scale string `json:"scale"`
+	}
+
+	if err := json.Unmarshal([]byte(trafficSeries), &series); err != nil || len(series) != 2 || series[0].Name != "rate_in" ||
+		series[1].Name != "rate_out" || series[0].Scale != series[1].Scale {
+		t.Errorf("the traffic series: %v %+v", err, series)
+	}
+
+	var columns []struct {
+		Name   string `json:"name"`
+		Format string `json:"format"`
+	}
+
+	if err := json.Unmarshal([]byte(interfaceDailyColumns), &columns); err != nil || len(columns) != 3 ||
+		columns[0].Name != "time" || columns[1].Name != "bytes_in" || columns[2].Format != "bytes" {
+		t.Errorf("the daily columns: %v %+v", err, columns)
 	}
 }

@@ -28,7 +28,15 @@
     {{if .Interfaces}}
     <h3 class="detail-title">Interfaces</h3>
     {{range .Interfaces}}
-    <div class="detail-interface">{{RenderHostInterface .}}</div>
+    <div class="detail-interface">
+        <div class="detail-interface-card">{{RenderHostInterface .Interface}}</div>
+        {{if .TrafficPath}}
+        <h4 class="detail-subtitle">Traffic</h4>
+        <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-series="{{$.TrafficSeries | html}}"></div>
+        <h4 class="detail-subtitle">By day</h4>
+        <div class="pmaas-table detail-daily" data-url="{{.DailyPath | html}}" data-columns="{{$.DailyColumns | html}}"></div>
+        {{end}}
+    </div>
     {{end}}
     {{end}}
 </div>

@@ -9,3 +9,11 @@ const (
 	// StateSource is when the host was reachable, as a strip: a row for each stretch, with its state and end.
 	StateSource = "state"
 )
+
+// The data sources of an interface. They are asked for by the page of its host, which shows the interface's charts.
+const (
+	// TrafficSource is the rate the interface received and sent over the range, in megabits per second.
+	TrafficSource = "traffic"
+	// InterfaceDailySource is the bytes the interface received and sent on each day of the range.
+	InterfaceDailySource = "interface_daily"
+)

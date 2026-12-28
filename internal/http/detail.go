@@ -29,6 +29,24 @@ const pingSeries = `[{"name":"rtt_average","label":"Round trip, average","color"
 	`{"name":"rtt_max","label":"Round trip, highest","color":"#1864ab","axis":"left","dash":true},` +
 	`{"name":"packet_loss","label":"Packet loss","color":"#e8590c","axis":"right"}]`
 
+// trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the
+// columns of the traffic source.
+const trafficSeries = `[{"name":"rate_in","label":"Received (Mbps)","color":"#1c7ed6","axis":"left","scale":"rate"},` +
+	`{"name":"rate_out","label":"Sent (Mbps)","color":"#e8590c","axis":"left","scale":"rate"}]`
+
+// interfaceDailyColumns are the columns of the table of days of an interface: the day, and the bytes received and sent.
+const interfaceDailyColumns = `[{"name":"time","label":"Day","format":"day"},` +
+	`{"name":"bytes_in","label":"Received","format":"bytes"},` +
+	`{"name":"bytes_out","label":"Sent","format":"bytes"}]`
+
+// detailInterface is an interface on the page of its host: its card, and where its charts get their data. An interface that has no
+// entity id, because it could not be registered, has no charts.
+type detailInterface struct {
+	Interface   *hostInterfaceWithRenderer
+	TrafficPath string
+	DailyPath   string
+}
+
 // detailPage is what the detail template is given.
 type detailPage struct {
 	EntityId string
@@ -41,7 +59,11 @@ type detailPage struct {
 	PingSeries  string
 
 	// Interfaces are the interfaces of the host, in order of name.
-	Interfaces []*hostInterfaceWithRenderer
+	Interfaces []detailInterface
+
+	// TrafficSeries and DailyColumns describe the chart and the table of each interface.
+	TrafficSeries string
+	DailyColumns  string
 }
 
 // hostDetailRendererFactory makes the renderer of the page of a host. It is given a spi.EntityDetail, whose value is the host with its
@@ -73,7 +95,7 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 		if err := page.Instance.Execute(w, detailPage{
 			EntityId: detail.EntityId, Name: detail.Name, CurrentPath: spi.EntityDataPath(detail.EntityId, entities.CurrentSource),
 			PingPath: spi.EntityDataPath(detail.EntityId, entities.PingSource), StatePath: spi.EntityDataPath(detail.EntityId, entities.StateSource),
-			PingSeries: pingSeries, Interfaces: host.Interfaces,
+			PingSeries: pingSeries, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, DailyColumns: interfaceDailyColumns,
 		}); err != nil {
 			return fmt.Errorf("unable to execute detail template: %w", err)
 		}
@@ -84,4 +106,20 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 	}
 
 	return spi.EntityRenderer{StreamingRenderFunc: renderer, Styles: page.Styles, Scripts: page.Scripts}, nil
+}
+
+// detailInterfaces are the interfaces as the page shows them, with the paths of their charts' data.
+func detailInterfaces(interfaces []*hostInterfaceWithRenderer) []detailInterface {
+	result := make([]detailInterface, len(interfaces))
+
+	for i, item := range interfaces {
+		result[i] = detailInterface{Interface: item}
+
+		if id := item.NetInterface.PmaasEntityId; id != "" {
+			result[i].TrafficPath = spi.EntityDataPath(id, entities.TrafficSource)
+			result[i].DailyPath = spi.EntityDataPath(id, entities.InterfaceDailySource)
+		}
+	}
+
+	return result
 }
