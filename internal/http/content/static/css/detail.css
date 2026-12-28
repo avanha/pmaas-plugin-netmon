@@ -101,10 +101,7 @@
 
 .netmon-detail .strip-segment.nodata,
 .netmon-detail .strip-key.nodata {
-    background: #ffffff;
-    border-top: 1px dashed #adb5bd;
-    border-bottom: 1px dashed #adb5bd;
-    box-sizing: border-box;
+    background: #adb5bd;
 }
 
 .netmon-detail .strip-legend {
@@ -128,7 +125,12 @@
 
 .netmon-detail .strip-segment.up,
 .netmon-detail .strip-key.up {
-    background: #2f9e44;
+    background: #ffffff;
+}
+
+/* White does not show against the page, so its key has an outline. */
+.netmon-detail .strip-key.up {
+    border: 1px solid #adb5bd;
 }
 
 .netmon-detail .strip-segment.down,
