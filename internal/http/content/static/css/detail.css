@@ -243,3 +243,16 @@
 .netmon-detail .detail-interface-period {
     margin-top: 0.4rem;
 }
+
+/* The key of a series of bars. */
+.netmon-detail .legend-box {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin: 0 0.3rem 0 0.8rem;
+    vertical-align: middle;
+}
+
+.netmon-detail .chart-legend .legend-box:first-child {
+    margin-left: 0;
+}

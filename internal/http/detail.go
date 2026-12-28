@@ -37,6 +37,8 @@ type legendKey struct {
 	Label string
 	Color string
 	Dash  bool
+	// Box says the key is a filled square, for bars, and not a line.
+	Box bool
 }
 
 // pingLegend is the legend of the ping chart. It says what pingSeries says of each line, in the same order (a test checks that it does,
@@ -59,10 +61,16 @@ var trafficLegend = []legendKey{
 const trafficSeries = `[{"name":"rate_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"rate","convert":"bits"},` +
 	`{"name":"rate_out","label":"Sent","color":"#e8590c","axis":"left","scale":"rate","convert":"bits"}]`
 
-// interfaceDailyColumns are the columns of the table of days of an interface: the day, and the bytes received and sent.
-const interfaceDailyColumns = `[{"name":"time","label":"Day","format":"day"},` +
-	`{"name":"bytes_in","label":"Received","format":"bytes"},` +
-	`{"name":"bytes_out","label":"Sent","format":"bytes"}]`
+// dailySeries is the bytes received and sent on each day, as bars side by side: received on the left of the middle of the day, and sent on
+// the right. The names are the columns of the daily source, which are in bytes: the chart shows them in the unit that suits what is in view.
+const dailySeries = `[{"name":"bytes_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"bytes","style":"bars","side":"left","convert":"bytes"},` +
+	`{"name":"bytes_out","label":"Sent","color":"#e8590c","axis":"left","scale":"bytes","style":"bars","side":"right","convert":"bytes"}]`
+
+// dailyLegend is the legend of the chart of days, in the order of dailySeries.
+var dailyLegend = []legendKey{
+	{Label: "Received", Color: "#1c7ed6", Box: true},
+	{Label: "Sent", Color: "#e8590c", Box: true},
+}
 
 // detailInterface is an interface on the page of its host: its data, and where its charts, markers and totals get their data. An interface that has no
 // entity id, because it could not be registered, has no charts.
@@ -89,10 +97,11 @@ type detailPage struct {
 	// Interfaces are the interfaces of the host, in order of name.
 	Interfaces []detailInterface
 
-	// TrafficSeries and DailyColumns describe the chart and the table of each interface.
+	// TrafficSeries and DailySeries describe the two charts of each interface, and the legends are theirs.
 	TrafficSeries string
 	TrafficLegend []legendKey
-	DailyColumns  string
+	DailySeries   string
+	DailyLegend   []legendKey
 }
 
 // hostDetailRendererFactory makes the renderer of the page of a host. It is given a spi.EntityDetail, whose value is the host with its
@@ -124,7 +133,7 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 		if err := page.Instance.Execute(w, detailPage{
 			EntityId: detail.EntityId, Name: detail.Name, CurrentPath: spi.EntityDataPath(detail.EntityId, entities.CurrentSource),
 			PingPath: spi.EntityDataPath(detail.EntityId, entities.PingSource), StatePath: spi.EntityDataPath(detail.EntityId, entities.StateSource),
-			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, TrafficLegend: trafficLegend, DailyColumns: interfaceDailyColumns,
+			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, TrafficLegend: trafficLegend, DailySeries: dailySeries, DailyLegend: dailyLegend,
 		}); err != nil {
 			return fmt.Errorf("unable to execute detail template: %w", err)
 		}

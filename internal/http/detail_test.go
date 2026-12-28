@@ -123,8 +123,8 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 		`class="strip-key up"`, `class="strip-key down"`, `class="strip-key nodata"`,
 		`>Interfaces</h3>`, `class="detail-interface"`,
 		`class="pmaas-chart" data-url="` + html.EscapeString(spi.EntityDataPath("if-a", entities.TrafficSource)) + `" data-default-range="24h"`,
-		`class="pmaas-table detail-daily" data-url="` + html.EscapeString(spi.EntityDataPath("if-b", entities.InterfaceDailySource)) + `"`,
-		`&#34;name&#34;:&#34;rate_in&#34;`, `&#34;format&#34;:&#34;bytes&#34;`,
+		`class="pmaas-chart" data-url="` + html.EscapeString(spi.EntityDataPath("if-b", entities.InterfaceDailySource)) + `" data-default-range="24h" data-fit-axes="true" data-day-bars="true"`,
+		`&#34;name&#34;:&#34;rate_in&#34;`, `&#34;style&#34;:&#34;bars&#34;`, `&#34;convert&#34;:&#34;bytes&#34;`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q:\n%s", want, page)
@@ -262,14 +262,19 @@ func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *t
 		t.Errorf("the traffic series: %v %+v", err, series)
 	}
 
-	var columns []struct {
-		Name   string `json:"name"`
-		Format string `json:"format"`
+	var days []struct {
+		Name    string `json:"name"`
+		Scale   string `json:"scale"`
+		Style   string `json:"style"`
+		Side    string `json:"side"`
+		Convert string `json:"convert"`
 	}
 
-	if err := json.Unmarshal([]byte(interfaceDailyColumns), &columns); err != nil || len(columns) != 3 ||
-		columns[0].Name != "time" || columns[1].Name != "bytes_in" || columns[2].Format != "bytes" {
-		t.Errorf("the daily columns: %v %+v", err, columns)
+	// Bytes received and sent, as bars side by side, on one scale in the unit that suits them.
+	if err := json.Unmarshal([]byte(dailySeries), &days); err != nil || len(days) != 2 || days[0].Name != "bytes_in" || days[1].Name != "bytes_out" ||
+		days[0].Scale != days[1].Scale || days[0].Style != "bars" || days[1].Style != "bars" || days[0].Side == days[1].Side ||
+		days[0].Convert != "bytes" || days[1].Convert != "bytes" {
+		t.Errorf("the daily series: %v %+v", err, days)
 	}
 }
 
@@ -277,11 +282,12 @@ func TestLegends_SayWhatTheSeriesSayOfEachLineInTheSameOrder(t *testing.T) {
 	for name, c := range map[string]struct {
 		series string
 		legend []legendKey
-	}{"ping": {pingSeries, pingLegend}, "traffic": {trafficSeries, trafficLegend}} {
+	}{"ping": {pingSeries, pingLegend}, "traffic": {trafficSeries, trafficLegend}, "daily": {dailySeries, dailyLegend}} {
 		var series []struct {
 			Label string `json:"label"`
 			Color string `json:"color"`
 			Dash  bool   `json:"dash"`
+			Style string `json:"style"`
 		}
 
 		if err := json.Unmarshal([]byte(c.series), &series); err != nil {
@@ -293,7 +299,7 @@ func TestLegends_SayWhatTheSeriesSayOfEachLineInTheSameOrder(t *testing.T) {
 		}
 
 		for i, line := range series {
-			if key := c.legend[i]; key.Label != line.Label || key.Color != line.Color || key.Dash != line.Dash {
+			if key := c.legend[i]; key.Label != line.Label || key.Color != line.Color || key.Dash != line.Dash || key.Box != (line.Style == "bars") {
 				t.Errorf("%s line %d: the chart has %+v, the legend has %+v", name, i, line, key)
 			}
 		}
@@ -381,5 +387,23 @@ func TestHostDetailRenderer_TheTrafficLegendAndTheMarkersLegendAreOneLineUnderTh
 		}
 
 		last = at
+	}
+}
+
+func TestHostDetailRenderer_EachInterfaceHasAChartOfDaysWithItsLegendAndNoTable(t *testing.T) {
+	page := mustRenderDetail(t, hostState())
+
+	for _, want := range []string{
+		`class="legend-box" style="background: #1c7ed6"></span>Received`, `class="legend-box" style="background: #e8590c"></span>Sent`,
+	} {
+		if strings.Count(page, want) != 2 {
+			t.Errorf("a legend of days for each of the two interfaces, with %q:\n%s", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"pmaas-table", "detail-daily"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the table of days is gone (%q)", unwanted)
+		}
 	}
 }
