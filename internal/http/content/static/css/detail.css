@@ -185,7 +185,8 @@
     color: #6c757d;
 }
 
-/* The legend of a chart: a short line of the color of each line, then its label. It lines up with the plot, as the strip legend does. */
+/* The legend of a chart: a short line of the color of each line, then its label. It lines up with the plot, as the strip legend does,
+   and the legend of the ping chart is the strip's, one line with the lines first and then the states of the strip. */
 .netmon-detail .chart-legend {
     margin: 0.3rem 64px 0.4rem;
     font-size: 0.8rem;
@@ -200,7 +201,8 @@
     border-top: 2px solid;
 }
 
-.netmon-detail .chart-legend .legend-line:first-child {
+.netmon-detail .chart-legend .legend-line:first-child,
+.netmon-detail .strip-legend .legend-line:first-child {
     margin-left: 0;
 }
 

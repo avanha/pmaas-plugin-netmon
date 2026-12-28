@@ -281,25 +281,39 @@ func TestLegends_SayWhatTheSeriesSayOfEachLineInTheSameOrder(t *testing.T) {
 	}
 }
 
-func TestHostDetailRenderer_HasALegendForThePingChartUnderIt(t *testing.T) {
+func TestHostDetailRenderer_ThePingLegendIsOnTheLineOfTheStripLegendWithTheLinesFirst(t *testing.T) {
 	page := mustRenderDetail(t, hostState())
 
 	chart := strings.Index(page, `source=ping"`)
-	legend := strings.Index(page, `class="chart-legend"`)
+	strip := strings.Index(page, `data-states="up,down"`)
+	legend := strings.Index(page, `<div class="strip-legend">`)
 
-	if chart < 0 || legend < chart {
-		t.Fatalf("the legend follows the ping chart:\n%s", page)
+	if chart < 0 || strip < chart || legend < strip {
+		t.Fatalf("the chart, then the strip, then one legend:\n%s", page)
 	}
+
+	line := page[legend : legend+strings.Index(page[legend:], "</div>")]
+	last := -1
 
 	for _, want := range []string{
 		`class="legend-line" style="border-top-color: #1c7ed6"></span>Round trip, average`,
 		`class="legend-line dashed" style="border-top-color: #74c0fc"></span>Round trip, lowest`,
 		`class="legend-line dashed" style="border-top-color: #1864ab"></span>Round trip, highest`,
 		`class="legend-line" style="border-top-color: #e8590c"></span>Packet loss (right axis)`,
+		`class="strip-key up"`, `class="strip-key down"`, `class="strip-key nodata"`,
 	} {
-		if !strings.Contains(page, want) {
-			t.Errorf("the legend lacks %q:\n%s", want, page)
+		at := strings.Index(line, want)
+
+		if at < 0 || at < last {
+			t.Errorf("the legend lacks %q, or has it out of order:\n%s", want, line)
 		}
+
+		last = at
+	}
+
+	// The ping chart has no legend of its own between it and the strip.
+	if strings.Contains(page[chart:strip], "chart-legend") {
+		t.Error("no legend between the chart and the strip")
 	}
 }
 

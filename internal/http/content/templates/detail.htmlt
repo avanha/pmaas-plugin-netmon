@@ -22,9 +22,8 @@
     <div class="pmaas-chart-controls"></div>
     <h4 class="detail-subtitle">Ping</h4>
     <div class="pmaas-chart" data-url="{{.PingPath | html}}" data-default-range="24h" data-series="{{.PingSeries | html}}"></div>
-    <div class="chart-legend">{{range .PingLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}</div>
     <div class="pmaas-strip detail-strip" data-url="{{.StatePath | html}}" data-states="up,down" data-names="Up,Down"></div>
-    <div class="strip-legend"><span class="strip-key up"></span> Up <span class="strip-key down"></span> Down <span class="strip-key nodata"></span> No data</div>
+    <div class="strip-legend">{{range .PingLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}<span class="strip-key up"></span> Up <span class="strip-key down"></span> Down <span class="strip-key nodata"></span> No data</div>
 
     {{if .Interfaces}}
     <h3 class="detail-title">Interfaces</h3>
