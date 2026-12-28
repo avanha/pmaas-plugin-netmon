@@ -63,6 +63,19 @@ type fakeContainer struct {
 	mu         sync.Mutex
 	broadcasts []broadcast
 	registered int
+	// dataSources are the names of the data sources registered, by the type of entity.
+	dataSources map[reflect.Type][]string
+}
+
+func (c *fakeContainer) RegisterEntityDataSource(entityType reflect.Type, name string, _ spi.EntityDataSourceFunc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.dataSources == nil {
+		c.dataSources = make(map[reflect.Type][]string)
+	}
+
+	c.dataSources[entityType] = append(c.dataSources[entityType], name)
 }
 
 type broadcast struct {

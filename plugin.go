@@ -74,6 +74,7 @@ func (p *plugin) Init(container spi.IPMAASContainer) {
 
 func (p *plugin) Start() {
 	p.log.Info("starting")
+	p.registerDataSources()
 	p.registerEntities()
 	p.startMonitoringGoRoutines()
 }
