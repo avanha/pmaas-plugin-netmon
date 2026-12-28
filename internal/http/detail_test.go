@@ -254,24 +254,29 @@ func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *t
 	}
 }
 
-func TestPingLegend_SaysWhatThePingSeriesSaysOfEachLineInTheSameOrder(t *testing.T) {
-	var series []struct {
-		Label string `json:"label"`
-		Color string `json:"color"`
-		Dash  bool   `json:"dash"`
-	}
+func TestLegends_SayWhatTheSeriesSayOfEachLineInTheSameOrder(t *testing.T) {
+	for name, c := range map[string]struct {
+		series string
+		legend []legendKey
+	}{"ping": {pingSeries, pingLegend}, "traffic": {trafficSeries, trafficLegend}} {
+		var series []struct {
+			Label string `json:"label"`
+			Color string `json:"color"`
+			Dash  bool   `json:"dash"`
+		}
 
-	if err := json.Unmarshal([]byte(pingSeries), &series); err != nil {
-		t.Fatal(err)
-	}
+		if err := json.Unmarshal([]byte(c.series), &series); err != nil {
+			t.Fatal(err)
+		}
 
-	if len(series) != len(pingLegend) {
-		t.Fatalf("a key for each line: %d lines, %d keys", len(series), len(pingLegend))
-	}
+		if len(series) != len(c.legend) {
+			t.Fatalf("%s: a key for each line: %d lines, %d keys", name, len(series), len(c.legend))
+		}
 
-	for i, line := range series {
-		if key := pingLegend[i]; key.Label != line.Label || key.Color != line.Color || key.Dash != line.Dash {
-			t.Errorf("line %d: the chart has %+v, the legend has %+v", i, line, key)
+		for i, line := range series {
+			if key := c.legend[i]; key.Label != line.Label || key.Color != line.Color || key.Dash != line.Dash {
+				t.Errorf("%s line %d: the chart has %+v, the legend has %+v", name, i, line, key)
+			}
 		}
 	}
 }
@@ -294,6 +299,19 @@ func TestHostDetailRenderer_HasALegendForThePingChartUnderIt(t *testing.T) {
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the legend lacks %q:\n%s", want, page)
+		}
+	}
+}
+
+func TestHostDetailRenderer_EachInterfaceHasALegendForItsTrafficChart(t *testing.T) {
+	page := mustRenderDetail(t, hostState())
+
+	for _, want := range []string{
+		`class="legend-line" style="border-top-color: #1c7ed6"></span>Received (Mbps)`,
+		`class="legend-line" style="border-top-color: #e8590c"></span>Sent (Mbps)`,
+	} {
+		if strings.Count(page, want) != 2 {
+			t.Errorf("a legend for each of the two interfaces, with %q:\n%s", want, page)
 		}
 	}
 }

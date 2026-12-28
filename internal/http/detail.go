@@ -38,13 +38,19 @@ type legendKey struct {
 	Dash  bool
 }
 
-// pingLegend is the legend of the ping chart. It says what pingSeries says of each line, in the same order (a test checks that it does),
-// since the chart script draws no legend of its own.
+// pingLegend is the legend of the ping chart. It says what pingSeries says of each line, in the same order (a test checks that it does,
+// and the same of trafficLegend), since the chart script draws no legend of its own.
 var pingLegend = []legendKey{
 	{Label: "Round trip, average", Color: "#1c7ed6"},
 	{Label: "Round trip, lowest", Color: "#74c0fc", Dash: true},
 	{Label: "Round trip, highest", Color: "#1864ab", Dash: true},
 	{Label: "Packet loss (right axis)", Color: "#e8590c"},
+}
+
+// trafficLegend is the legend of the traffic chart of an interface, in the order of trafficSeries.
+var trafficLegend = []legendKey{
+	{Label: "Received (Mbps)", Color: "#1c7ed6"},
+	{Label: "Sent (Mbps)", Color: "#e8590c"},
 }
 
 // trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the
@@ -82,6 +88,7 @@ type detailPage struct {
 
 	// TrafficSeries and DailyColumns describe the chart and the table of each interface.
 	TrafficSeries string
+	TrafficLegend []legendKey
 	DailyColumns  string
 }
 
@@ -114,7 +121,7 @@ func (h *Handler) hostDetailRendererFactory() (spi.EntityRenderer, error) {
 		if err := page.Instance.Execute(w, detailPage{
 			EntityId: detail.EntityId, Name: detail.Name, CurrentPath: spi.EntityDataPath(detail.EntityId, entities.CurrentSource),
 			PingPath: spi.EntityDataPath(detail.EntityId, entities.PingSource), StatePath: spi.EntityDataPath(detail.EntityId, entities.StateSource),
-			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, DailyColumns: interfaceDailyColumns,
+			PingSeries: pingSeries, PingLegend: pingLegend, Interfaces: detailInterfaces(host.Interfaces), TrafficSeries: trafficSeries, TrafficLegend: trafficLegend, DailyColumns: interfaceDailyColumns,
 		}); err != nil {
 			return fmt.Errorf("unable to execute detail template: %w", err)
 		}

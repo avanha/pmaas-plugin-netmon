@@ -63,6 +63,7 @@
         {{if .TrafficPath}}
         <h4 class="detail-subtitle">Traffic</h4>
         <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-series="{{$.TrafficSeries | html}}"></div>
+        <div class="chart-legend">{{range $.TrafficLegend}}<span class="legend-line{{if .Dash}} dashed{{end}}" style="border-top-color: {{.Color | html}}"></span>{{.Label | html}} {{end}}</div>
         <h4 class="detail-subtitle">By day</h4>
         <div class="pmaas-table detail-daily" data-url="{{.DailyPath | html}}" data-columns="{{$.DailyColumns | html}}"></div>
         {{end}}
