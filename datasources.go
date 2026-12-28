@@ -13,16 +13,6 @@ import (
 	"github.com/avanha/pmaas-spi/tracking"
 )
 
-// The data sources of the page of a host, which its charts and numbers ask for.
-const (
-	// CurrentSource is the live state of the host: whether it is reachable and since when, its uptime, and its last ping.
-	CurrentSource = "current"
-	// PingSource is the ping round trip time (average, lowest and highest) and the packet loss over the range.
-	PingSource = "ping"
-	// StateSource is when the host was reachable, as a strip: a row for each stretch, with its state and end.
-	StateSource = "state"
-)
-
 // The states of the reachability strip, as the page reads them. A host whose reachability was not known, or that was not heard from,
 // is a stretch of no data.
 const (
@@ -45,9 +35,9 @@ var pingSpecs = []datasource.Spec{
 
 // registerDataSources registers the data sources of the entities of this plugin, by the type they were registered with.
 func (p *plugin) registerDataSources() {
-	p.container.RegisterEntityDataSource(entities.HostType, CurrentSource, p.currentDataSource)
-	p.container.RegisterEntityDataSource(entities.HostType, PingSource, p.pingDataSource)
-	p.container.RegisterEntityDataSource(entities.HostType, StateSource, p.stateDataSource)
+	p.container.RegisterEntityDataSource(entities.HostType, entities.CurrentSource, p.currentDataSource)
+	p.container.RegisterEntityDataSource(entities.HostType, entities.PingSource, p.pingDataSource)
+	p.container.RegisterEntityDataSource(entities.HostType, entities.StateSource, p.stateDataSource)
 }
 
 // findHost finds the host with the PMAAS id. It runs on the plugin goroutine, which owns the hosts.

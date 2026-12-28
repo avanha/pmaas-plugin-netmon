@@ -214,6 +214,7 @@ func (p *plugin) registerEntities() {
 		}
 
 		hostInstance.SetPmaasEntityId(hostPmaasId)
+		p.giveHostView(hostInstance, hostPmaasId)
 
 		for networkInterfaceKey, networkInterfaceInstance := range hostInstance.NetInterfaces() {
 			networkInterfaceInstance.SetHostPmaasEntityId(hostPmaasId)
@@ -376,15 +377,36 @@ func (p *plugin) getStatusAndEntities() common.StatusAndEntities {
 	hostData := make([]data.HostData, len(p.hosts))
 
 	for i := 0; i < len(p.hosts); i++ {
-		hostData[i] = p.hosts[i].HostData()
-		hostData[i].NetInterfaceDataList = make([]data.NetInterfaceData, 0)
-
-		for _, netInterface := range p.hosts[i].NetInterfaces() {
-			hostData[i].NetInterfaceDataList = append(hostData[i].NetInterfaceDataList, netInterface.InterfaceData())
-		}
+		hostData[i] = p.hostState(p.hosts[i])
 	}
 
 	return common.StatusAndEntities{
 		Hosts: hostData,
+	}
+}
+
+// hostState is the state of a host with the state of each of its interfaces. It runs on the plugin goroutine.
+func (p *plugin) hostState(hostInstance *host.Host) data.HostData {
+	state := hostInstance.HostData()
+	state.NetInterfaceDataList = make([]data.NetInterfaceData, 0)
+
+	for _, netInterface := range hostInstance.NetInterfaces() {
+		state.NetInterfaceDataList = append(state.NetInterfaceDataList, netInterface.InterfaceData())
+	}
+
+	return state
+}
+
+// giveHostView gives the host the view that its page is drawn from: the host with its interfaces, as the list shows it. The server
+// runs it on the plugin goroutine, and finds the host's detail renderer by the type of its value.
+func (p *plugin) giveHostView(hostInstance *host.Host, hostPmaasId string) {
+	err := p.container.RegisterEntityView(hostPmaasId, func() (spi.EntityView, error) {
+		value, err := p.httpHandler.HostView(p.hostState(hostInstance))
+
+		return spi.EntityView{Key: "netmon/" + hostInstance.Id(), Value: value}, err
+	})
+
+	if err != nil {
+		p.log.Error("unable to give the host a view", "host", hostInstance.Name(), "error", err)
 	}
 }

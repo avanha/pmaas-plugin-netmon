@@ -1,6 +1,6 @@
 <div class="entity-netmon-host">
     <div class="row host-info">
-        <div class="name no-text-wrap">{{.Name | html}}</div>
+        <div class="name no-text-wrap">{{if .PagePath}}<a href="{{.PagePath | html}}">{{.Name | html}}</a>{{else}}{{.Name | html}}{{end}}</div>
         <div class="ip-address">{{.IpAddress | html}}</div>
         <div class="last-update-time no-text-wrap">{{.LastUpdateTime.Format "2006-01-02 15:04:05"}}</div>
     </div>

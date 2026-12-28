@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"text/template"
 	"time"
 	_ "time/tzdata"
 
@@ -65,6 +66,28 @@ type fakeContainer struct {
 	registered int
 	// dataSources are the names of the data sources registered, by the type of entity.
 	dataSources map[reflect.Type][]string
+	// views are the view functions of the entities that were given one, by entity id.
+	views map[string]spi.EntityViewFunc
+}
+
+// GetTemplate makes a template that draws nothing, since a view is made without drawing it.
+func (c *fakeContainer) GetTemplate(info *spi.TemplateInfo) (spi.CompiledTemplate, error) {
+	return spi.CompiledTemplate{Instance: template.Must(template.New(info.Name).Parse("")), Styles: info.Styles, Scripts: info.Scripts}, nil
+}
+
+func (c *fakeContainer) RegisterEntityDetailRenderer(reflect.Type, spi.EntityRendererFactory) {}
+
+func (c *fakeContainer) RegisterEntityView(entityId string, view spi.EntityViewFunc) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.views == nil {
+		c.views = make(map[string]spi.EntityViewFunc)
+	}
+
+	c.views[entityId] = view
+
+	return nil
 }
 
 func (c *fakeContainer) RegisterEntityDataSource(entityType reflect.Type, name string, _ spi.EntityDataSourceFunc) {

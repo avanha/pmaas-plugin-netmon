@@ -1,0 +1,142 @@
+/* Copied from the environment plugin's detail page, which this page is made like: the same markup, scoped to this page. */
+/* The page is as wide as the window, with the numbers in blocks that wrap. Margins and not gap, which old browsers do not have. */
+.netmon-detail {
+    padding: 0;
+}
+
+.netmon-detail .detail-title {
+    font-size: 1.15rem;
+    font-weight: bold;
+    margin: 1.4rem 0 0.4rem;
+    padding-bottom: 0.2rem;
+    border-bottom: 1px solid #dee2e6;
+}
+
+.netmon-detail .detail-subtitle {
+    font-size: 1rem;
+    font-weight: bold;
+    margin: 0.9rem 0 0.2rem;
+}
+
+.netmon-detail .stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 -0.9rem 0 0;
+}
+
+.netmon-detail .stat-block {
+    margin: 0.3rem 0.9rem 0.3rem 0;
+    min-width: 8.5rem;
+}
+
+.netmon-detail .stat-block[data-empty="true"] {
+    display: none;
+}
+
+.netmon-detail .stat-label {
+    display: block;
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.netmon-detail .stat-value {
+    display: block;
+    font-size: 1.2rem;
+}
+
+.netmon-detail .stat-time {
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.netmon-detail .chart-table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.netmon-detail .chart-table th,
+.netmon-detail .chart-table td {
+    padding: 0.25rem 0.6rem;
+    text-align: right;
+    border-bottom: 1px solid #eee;
+    white-space: nowrap;
+}
+
+.netmon-detail .chart-table th:first-child,
+.netmon-detail .chart-table td:first-child {
+    text-align: left;
+}
+
+.netmon-detail .chart-table th {
+    font-size: 0.8rem;
+    color: #6c757d;
+    font-weight: normal;
+}
+
+.netmon-detail .chart-table td.empty {
+    color: #adb5bd;
+}
+
+.netmon-detail .stat-note {
+    font-size: 0.8rem;
+    color: #6c757d;
+    margin-top: 0.3rem;
+}
+
+/* What the host was doing, one stretch for each state, as wide as its time. The margins are those of the chart's axes, so that the
+   strip is under the plot. */
+.netmon-detail .detail-strip {
+    margin: 0.2rem 64px 0;
+}
+
+.netmon-detail .strip-bar {
+    display: flex;
+    height: 1.1rem;
+    background: #f1f3f5;
+}
+
+.netmon-detail .strip-segment {
+    height: 100%;
+}
+
+.netmon-detail .strip-segment.nodata,
+.netmon-detail .strip-key.nodata {
+    background: #ffffff;
+    border-top: 1px dashed #adb5bd;
+    border-bottom: 1px dashed #adb5bd;
+    box-sizing: border-box;
+}
+
+.netmon-detail .strip-legend {
+    margin: 0.3rem 64px 0;
+    font-size: 0.8rem;
+    color: #6c757d;
+}
+
+.netmon-detail .strip-key {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin: 0 0.2rem 0 0.8rem;
+    vertical-align: middle;
+    box-sizing: border-box;
+}
+
+.netmon-detail .strip-legend .strip-key:first-child {
+    margin-left: 0;
+}
+
+.netmon-detail .strip-segment.up,
+.netmon-detail .strip-key.up {
+    background: #2f9e44;
+}
+
+.netmon-detail .strip-segment.down,
+.netmon-detail .strip-key.down {
+    background: #e03131;
+}
+
+/* A card of an interface, as it is in the list, with room under it for the charts of its traffic. */
+.netmon-detail .detail-interface {
+    margin: 0.6rem 0 1.2rem;
+}

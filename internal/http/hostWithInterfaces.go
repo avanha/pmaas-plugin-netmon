@@ -9,5 +9,7 @@ import (
 type hostWithInterfaces struct {
 	data.HostData
 	RelativeUptime time.Duration
-	Interfaces     []*hostInterfaceWithRenderer
+	// PagePath is the path of the host's page, or empty if it has none.
+	PagePath   string
+	Interfaces []*hostInterfaceWithRenderer
 }

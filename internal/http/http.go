@@ -251,6 +251,46 @@ func (h *Handler) Init(container spi.IPMAASContainer, entityStore common.EntityS
 	container.RegisterEntityRenderer(
 		reflect.TypeOf((*data.NetInterfaceData)(nil)).Elem(),
 		h.netInterfaceDataRendererFactory)
+	// The page of a host, which the charts and numbers of come from the data sources of the host and its interfaces.
+	container.RegisterEntityDetailRenderer(
+		reflect.TypeOf((*hostWithInterfaces)(nil)).Elem(),
+		h.hostDetailRendererFactory)
+}
+
+// newHostWithInterfaces is what the list and the page of a host are drawn from: the host's state, with its interfaces in order of
+// name, each drawn by the renderer, and the path of the host's page if it has an id.
+func newHostWithInterfaces(state data.HostData, interfaceRenderer spi.EntityRenderFunc) *hostWithInterfaces {
+	host := hostWithInterfaces{
+		HostData:       state,
+		RelativeUptime: time.Duration(state.UptimeSeconds) * time.Second,
+		Interfaces:     make([]*hostInterfaceWithRenderer, len(state.NetInterfaceDataList)),
+	}
+
+	if state.PmaasEntityId != "" {
+		host.PagePath = spi.EntityPath(state.PmaasEntityId)
+	}
+
+	for j := range state.NetInterfaceDataList {
+		host.Interfaces[j] = &hostInterfaceWithRenderer{NetInterface: state.NetInterfaceDataList[j], Renderer: interfaceRenderer}
+	}
+
+	sort.SliceStable(host.Interfaces, func(i, j int) bool {
+		return host.Interfaces[i].NetInterface.Name < host.Interfaces[j].NetInterface.Name
+	})
+
+	return &host
+}
+
+// HostView is the value of the view of a host (see spi.EntityView), which is what its page is drawn from, made from the state of the
+// host and its interfaces. It runs on the plugin goroutine, where the state is read.
+func (h *Handler) HostView(state data.HostData) (any, error) {
+	interfaceRenderer, err := h.netInterfaceDataRendererFactory()
+
+	if err != nil {
+		return nil, fmt.Errorf("unable to make the interface renderer: %w", err)
+	}
+
+	return newHostWithInterfaces(state, interfaceRenderer.RenderFunc), nil
 }
 
 func (h *Handler) handleHttpListRequest(writer http.ResponseWriter, request *http.Request) {
@@ -275,25 +315,7 @@ func (h *Handler) handleHttpListRequest(writer http.ResponseWriter, request *htt
 	entityPointers := make([]any, entityListSize)
 
 	for i := 0; i < entityListSize; i++ {
-		host := hostWithInterfaces{
-			HostData:       result.Hosts[i],
-			RelativeUptime: time.Duration(result.Hosts[i].UptimeSeconds) * time.Second,
-			Interfaces:     make([]*hostInterfaceWithRenderer, len(result.Hosts[i].NetInterfaceDataList)),
-		}
-		interfaceListSize := len(result.Hosts[i].NetInterfaceDataList)
-
-		for j := 0; j < interfaceListSize; j++ {
-			host.Interfaces[j] = &hostInterfaceWithRenderer{
-				NetInterface: result.Hosts[i].NetInterfaceDataList[j],
-				Renderer:     interfaceRenderer.RenderFunc,
-			}
-		}
-
-		sort.SliceStable(host.Interfaces, func(i, j int) bool {
-			return host.Interfaces[i].NetInterface.Name < host.Interfaces[j].NetInterface.Name
-		})
-
-		entityPointers[i] = &host
+		entityPointers[i] = newHostWithInterfaces(result.Hosts[i], interfaceRenderer.RenderFunc)
 	}
 
 	h.container.RenderList(

@@ -2,11 +2,15 @@ package netmon
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"reflect"
+	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/avanha/pmaas-plugin-netmon/config"
 	"github.com/avanha/pmaas-plugin-netmon/data"
 	"github.com/avanha/pmaas-plugin-netmon/entities"
 	"github.com/avanha/pmaas-spi"
@@ -216,7 +220,38 @@ func TestRegisterDataSources_TheHostHasTheCurrentPingAndStateSources(t *testing.
 
 	got := container.dataSources[entities.HostType]
 
-	if !reflect.DeepEqual(got, []string{CurrentSource, PingSource, StateSource}) {
+	if !reflect.DeepEqual(got, []string{entities.CurrentSource, entities.PingSource, entities.StateSource}) {
 		t.Errorf("%v", got)
 	}
+}
+
+func TestStart_EachHostIsGivenAViewWhoseValueIsWhatItsPageIsDrawnFrom(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		conf := config.PluginConfig{}
+		conf.AddHost("router", "10.0.0.1").UseProber(newProber(true))
+
+		p, container := started(t, conf)
+
+		container.mu.Lock()
+		views := len(container.views)
+		var view spi.EntityViewFunc
+
+		for _, v := range container.views {
+			view = v
+		}
+
+		container.mu.Unlock()
+
+		if views != 1 {
+			t.Fatalf("a view for the host: %d", views)
+		}
+
+		made, err := view()
+
+		if err != nil || made.Value == nil || !strings.Contains(fmt.Sprintf("%T", made.Value), "hostWithInterfaces") || made.Key == "" {
+			t.Errorf("%v %T %q", err, made.Value, made.Key)
+		}
+
+		stop(t, p)
+	})
 }

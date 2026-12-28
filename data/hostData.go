@@ -12,6 +12,8 @@ const (
 )
 
 type HostData struct {
+	// PmaasEntityId is the id of the host as an entity, which its page and the data of its charts are asked for by. It is not stored.
+	PmaasEntityId                 string
 	Name                          string
 	IpAddress                     string
 	LastUpdateTime                time.Time `track:"always"`

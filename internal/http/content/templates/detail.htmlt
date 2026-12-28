@@ -1,0 +1,34 @@
+<div class="detail-history" data-entity="{{.EntityId | html}}">
+    <h3 class="detail-title">Now</h3>
+    <div class="pmaas-stats detail-now" data-url="{{.CurrentPath | html}}" data-refresh="30">
+        <div class="stat-row">
+            <div class="stat-block"><span class="stat-label">Status</span><span class="stat-value"><span data-stat="reachability" data-format="reachability"></span> <span class="stat-time">since <span data-stat="reachability_since" data-format="datetime-ago"></span></span></span></div>
+            <div class="stat-block"><span class="stat-label">Uptime</span><span class="stat-value" data-stat="uptime_seconds" data-format="uptime"></span></div>
+            <div class="stat-block"><span class="stat-label">Packet loss</span><span class="stat-value" data-stat="packet_loss" data-format="percent"></span></div>
+            <div class="stat-block"><span class="stat-label">Round trip, average</span><span class="stat-value" data-stat="rtt_average" data-format="milliseconds"></span></div>
+            <div class="stat-block"><span class="stat-label">Lowest</span><span class="stat-value" data-stat="rtt_min" data-format="milliseconds"></span></div>
+            <div class="stat-block"><span class="stat-label">Highest</span><span class="stat-value" data-stat="rtt_max" data-format="milliseconds"></span></div>
+            <div class="stat-block"><span class="stat-label">Last polled</span><span class="stat-value" data-stat="update_time" data-format="datetime-ago"></span></div>
+        </div>
+        <div class="stat-row">
+            <div class="stat-block"><span class="stat-label">Times down</span><span class="stat-value" data-stat="unreachable_count" data-format="count"></span></div>
+            <div class="stat-block"><span class="stat-label">Last down</span><span class="stat-value" data-stat="last_unreachable_time" data-format="datetime-ago"></span></div>
+            <div class="stat-block"><span class="stat-label">Last partial loss</span><span class="stat-value" data-stat="last_partial_loss_time" data-format="datetime-ago"></span></div>
+        </div>
+        <div class="stat-note">The counts are since the server started.</div>
+    </div>
+
+    <h3 class="detail-title">History</h3>
+    <div class="pmaas-chart-controls"></div>
+    <h4 class="detail-subtitle">Ping</h4>
+    <div class="pmaas-chart" data-url="{{.PingPath | html}}" data-default-range="24h" data-series="{{.PingSeries | html}}"></div>
+    <div class="pmaas-strip detail-strip" data-url="{{.StatePath | html}}" data-states="up,down" data-names="Up,Down"></div>
+    <div class="strip-legend"><span class="strip-key up"></span> Up <span class="strip-key down"></span> Down <span class="strip-key nodata"></span> No data</div>
+
+    {{if .Interfaces}}
+    <h3 class="detail-title">Interfaces</h3>
+    {{range .Interfaces}}
+    <div class="detail-interface">{{RenderHostInterface .}}</div>
+    {{end}}
+    {{end}}
+</div>

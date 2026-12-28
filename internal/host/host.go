@@ -295,8 +295,12 @@ func calcReachability(pingReachability, snmpReachability int) int {
 	return data.ReachabilityUnreachable
 }
 
+// HostData is the state of the host, with its PMAAS id.
 func (h *Host) HostData() data.HostData {
-	return h.data
+	state := h.data
+	state.PmaasEntityId = h.pmassEntityId
+
+	return state
 }
 
 func (h *Host) updateInterface(hostData *common.HostData, ifData *common.IfData, hostEvent *netmonevents.HostEvent, events *[]any) {
