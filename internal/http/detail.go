@@ -23,10 +23,11 @@ var detailTemplate = spi.TemplateInfo{
 
 // pingSeries is the ping round trip time, on the left axis, and the packet loss, on the right, as the chart script reads them (see its
 // header). The names are the columns of the ping source. The lowest and highest are dashed and light: they are the extremes of the
-// pings of each bucket, around the average.
-const pingSeries = `[{"name":"rtt_average","label":"Round trip, average","color":"#1c7ed6","axis":"left"},` +
-	`{"name":"rtt_min","label":"Round trip, lowest","color":"#74c0fc","axis":"left","dash":true},` +
-	`{"name":"rtt_max","label":"Round trip, highest","color":"#1864ab","axis":"left","dash":true},` +
+// pings of each bucket, around the average. The three round trip times share a scale, and so one axis: a series with a scale of its
+// own gets an axis of its own, and three sets of labels take the width the chart needs to line up with the strip below it.
+const pingSeries = `[{"name":"rtt_average","label":"Round trip, average","color":"#1c7ed6","axis":"left","scale":"rtt"},` +
+	`{"name":"rtt_min","label":"Round trip, lowest","color":"#74c0fc","axis":"left","scale":"rtt","dash":true},` +
+	`{"name":"rtt_max","label":"Round trip, highest","color":"#1864ab","axis":"left","scale":"rtt","dash":true},` +
 	`{"name":"packet_loss","label":"Packet loss","color":"#e8590c","axis":"right"}]`
 
 // trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the

@@ -144,24 +144,40 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 	}
 }
 
-func TestPingSeries_IsValidJSONOfColumnsThePingSourceHas(t *testing.T) {
+func TestPingSeries_IsValidJSONOfColumnsThePingSourceHasAndTheRoundTripTimesShareOneAxis(t *testing.T) {
 	var series []struct {
-		Name string `json:"name"`
-		Axis string `json:"axis"`
+		Name  string `json:"name"`
+		Axis  string `json:"axis"`
+		Scale string `json:"scale"`
 	}
 
 	if err := json.Unmarshal([]byte(pingSeries), &series); err != nil {
 		t.Fatalf("the series are not JSON: %v", err)
 	}
 
-	names := map[string]string{}
+	byName := map[string]int{}
 
-	for _, s := range series {
-		names[s.Name] = s.Axis
+	for i, s := range series {
+		byName[s.Name] = i
 	}
 
-	if names["rtt_average"] != "left" || names["rtt_min"] != "left" || names["rtt_max"] != "left" || names["packet_loss"] != "right" || len(names) != 4 {
-		t.Errorf("%v", names)
+	if len(series) != 4 {
+		t.Fatalf("%+v", series)
+	}
+
+	average, lowest, highest, loss := series[byName["rtt_average"]], series[byName["rtt_min"]], series[byName["rtt_max"]], series[byName["packet_loss"]]
+
+	if average.Axis != "left" || lowest.Axis != "left" || highest.Axis != "left" || loss.Axis != "right" {
+		t.Errorf("axes: %+v", series)
+	}
+
+	// A series with no scale of its own is on a scale named for itself, which is an axis of its own: one scale, one axis.
+	if average.Scale == "" || average.Scale != lowest.Scale || average.Scale != highest.Scale {
+		t.Errorf("the round trip times must share a scale: %+v", series)
+	}
+
+	if loss.Scale != "" {
+		t.Errorf("loss has a scale of its own, which is the right axis: %+v", loss)
 	}
 }
 
