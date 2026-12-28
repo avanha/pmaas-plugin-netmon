@@ -13,6 +13,8 @@ const NetInterfaceDataHistorySize = 64
 const NetInterfaceDailyHistorySize = 64
 
 type NetInterfaceData struct {
+	// PmaasEntityId is the id of the interface as an entity, which a page asks for the interface's data by. It is not stored.
+	PmaasEntityId             string
 	Index                     uint32    `track:"onchange"`
 	Name                      string    `track:"onchange,maxLength=255"`
 	Status                    string    `track:"onchange,maxLength=30"`

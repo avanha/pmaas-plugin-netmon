@@ -53,6 +53,8 @@ type NetInterface struct {
 	onAddressChangeListeners                    []func(event netmonevents.HostInterfaceAddressChangeEvent)
 	onAddressChangeListenersEventReceiverHandle int
 	restore                                     tracking.RestoreCoordinator
+	// historyRepo is the repo of the interface's history, set on the plugin goroutine, and nil if it has none.
+	historyRepo tracking.TrackableHistoryRepo
 	// baselineTime is when the state restored from history was sampled. It stands in for the update time until the
 	// first poll, so that the first poll measures the traffic since then, and the interface does not look as if it had
 	// been polled before it has been.
@@ -74,8 +76,17 @@ func (n *NetInterface) Data() tracking.DataSample {
 	}
 }
 
+// InterfaceData is the state of the interface, with its PMAAS id, which a page needs to ask for its data.
 func (n *NetInterface) InterfaceData() data.NetInterfaceData {
-	return n.data
+	state := n.data
+	state.PmaasEntityId = n.pmaasEntityId
+
+	return state
+}
+
+// HistoryRepo is the repo of the interface's history, or nil if it has none. It runs on the plugin goroutine.
+func (n *NetInterface) HistoryRepo() tracking.TrackableHistoryRepo {
+	return n.historyRepo
 }
 
 func (n *NetInterface) PmaasEntityId() string {

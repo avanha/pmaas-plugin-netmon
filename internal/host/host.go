@@ -141,6 +141,11 @@ func (h *Host) SetHistoryRepo(trackingHistoryRepo tracking.TrackableHistoryRepo)
 	return nil
 }
 
+// HistoryRepo is the repo of the host's history, or nil if it has none. It runs on the plugin goroutine.
+func (h *Host) HistoryRepo() tracking.TrackableHistoryRepo {
+	return h.trackingHistoryRepo
+}
+
 func (h *Host) ClearPmaasEntityId() {
 	h.pmassEntityId = ""
 }

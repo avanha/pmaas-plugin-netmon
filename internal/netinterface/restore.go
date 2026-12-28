@@ -30,6 +30,8 @@ func (n *NetInterface) ExpectHistory() {
 // SetHistoryRepo is called on the plugin goroutine when the history repo arrives or is taken away. The first repo starts
 // a restore of the interface's state, unless live tracking has already begun.
 func (n *NetInterface) SetHistoryRepo(historyRepo tracking.TrackableHistoryRepo) error {
+	n.historyRepo = historyRepo
+
 	if historyRepo == nil {
 		n.restore.Cancel()
 		return nil
