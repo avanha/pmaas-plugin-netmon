@@ -40,7 +40,7 @@ func hostState() data.HostData {
 	return data.HostData{
 		Name: "router", PmaasEntityId: hostId,
 		NetInterfaceDataList: []data.NetInterfaceData{
-			{PmaasEntityId: "if-b", Name: "wan"}, {PmaasEntityId: "if-a", Name: "lan"},
+			{PmaasEntityId: "if-b", Name: "wan", PhysAddress: "aa:bb", BytesIn: 2048, BytesOut: 512, ErrorsIn: 7}, {PmaasEntityId: "if-a", Name: "lan"},
 		},
 	}
 }
@@ -128,6 +128,22 @@ func TestHostDetailRenderer_HasTheNumbersTheChartTheStripAndTheInterfaces(t *tes
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q:\n%s", want, page)
+		}
+	}
+
+	// The interfaces are drawn by the page, in order of name, with their counters and no rate graph of the list's card.
+	for _, want := range []string{
+		`<span class="detail-interface-name">lan</span>`, `<span class="detail-interface-name">wan</span>`, `aa:bb`,
+		`<th>This month</th>`, `<td>2.0 KiB</td>`, `<td>512 B</td>`, `<th>Errors</th><td>0</td><td>7</td>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q:\n%s", want, page)
+		}
+	}
+
+	for _, unwanted := range []string{"bar-graph", "graph-container", "entity-netmon-host-net-interface"} {
+		if strings.Contains(page, unwanted) {
+			t.Errorf("the page has the list's card (%q)", unwanted)
 		}
 	}
 

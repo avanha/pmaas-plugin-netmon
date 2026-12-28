@@ -10,14 +10,15 @@ import (
 	"github.com/avanha/pmaas-spi"
 )
 
-// detailTemplate is the page of a host. Its name is its own, as the template engine caches by name. It draws the interfaces' cards
-// with the same renderer as the list does.
+// detailTemplate is the page of a host. Its name is its own, as the template engine caches by name. The interfaces are drawn by the
+// page itself, with their counters and their charts, and not by the card the list uses, which has a graph of its own.
 var detailTemplate = spi.TemplateInfo{
 	Name:   "host_detail",
 	Paths:  []string{"templates/detail.htmlt"},
-	Styles: append([]string{"css/detail.css"}, netInterfaceTemplate.Styles...),
+	Styles: []string{"css/detail.css"},
 	FuncMap: template.FuncMap{
-		"RenderHostInterface": RenderHostInterface,
+		"FormatBytes": FormatBytes,
+		"FormatBits":  FormatBits,
 	},
 }
 
@@ -40,7 +41,7 @@ const interfaceDailyColumns = `[{"name":"time","label":"Day","format":"day"},` +
 	`{"name":"bytes_in","label":"Received","format":"bytes"},` +
 	`{"name":"bytes_out","label":"Sent","format":"bytes"}]`
 
-// detailInterface is an interface on the page of its host: its card, and where its charts get their data. An interface that has no
+// detailInterface is an interface on the page of its host: its data, and where its charts get their data. An interface that has no
 // entity id, because it could not be registered, has no charts.
 type detailInterface struct {
 	Interface   *hostInterfaceWithRenderer

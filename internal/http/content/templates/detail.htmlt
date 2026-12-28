@@ -29,7 +29,36 @@
     <h3 class="detail-title">Interfaces</h3>
     {{range .Interfaces}}
     <div class="detail-interface">
-        <div class="detail-interface-card">{{RenderHostInterface .Interface}}</div>
+        <div class="detail-interface-head">
+            <span class="detail-interface-name">{{.Interface.NetInterface.Name | html}}</span>
+            <span class="detail-interface-index">{{.Interface.NetInterface.Index | html}}</span>
+            <span class="detail-interface-status">{{.Interface.NetInterface.Status | html}}</span>
+        </div>
+        <div class="detail-interface-info">
+            {{if ne .Interface.NetInterface.PhysAddress ""}}
+            <div class="stat-block"><span class="stat-label">MAC</span><span class="stat-value">{{.Interface.NetInterface.PhysAddress | html}}</span></div>
+            {{end}}
+            <div class="stat-block"><span class="stat-label">{{if gt (len .Interface.NetInterface.IpAddresses) 1}}IPs{{else}}IP{{end}}</span><span class="stat-value">{{if eq (len .Interface.NetInterface.IpAddresses) 0}}None{{else}}{{range $i, $ip := .Interface.NetInterface.IpAddresses}}{{if $i}}, {{end}}{{$ip | html}}{{end}}{{end}}</span></div>
+            <div class="stat-block"><span class="stat-label">Last IP change</span><span class="stat-value">{{if .Interface.NetInterface.LastIpV4AddressChangeTime.IsZero}}Never{{else}}{{.Interface.NetInterface.LastIpV4AddressChangeTime.Format "2006-01-02 3:04:05 PM"}}{{end}}</span></div>
+        </div>
+        <table class="detail-interface-totals">
+            <thead><tr><th></th><th>Sent</th><th>Received</th></tr></thead>
+            <tbody>
+                <tr><th>Rate</th>
+                    {{if .Interface.NetInterface.CurrentRateKnown}}
+                    <td>{{FormatBits (index .Interface.NetInterface.BytesOutRateHistory .Interface.NetInterface.CurrentHistoryIndex)}}ps</td>
+                    <td>{{FormatBits (index .Interface.NetInterface.BytesInRateHistory .Interface.NetInterface.CurrentHistoryIndex)}}ps</td>
+                    {{else}}
+                    <td>&ndash;</td><td>&ndash;</td>
+                    {{end}}
+                </tr>
+                <tr><th>This month</th><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesOut)}}</td><td>{{FormatBytes (.Interface.NetInterface.GetCurrentMonthTotalBytesIn)}}</td></tr>
+                <tr><th>Total</th><td>{{FormatBytes .Interface.NetInterface.BytesOut}}</td><td>{{FormatBytes .Interface.NetInterface.BytesIn}}</td></tr>
+                <tr><th>Packets</th><td>{{.Interface.NetInterface.PacketsOut}}</td><td>{{.Interface.NetInterface.PacketsIn}}</td></tr>
+                <tr><th>Errors</th><td>{{.Interface.NetInterface.ErrorsOut}}</td><td>{{.Interface.NetInterface.ErrorsIn}}</td></tr>
+                <tr><th>Discards</th><td>{{.Interface.NetInterface.DiscardsOut}}</td><td>{{.Interface.NetInterface.DiscardsIn}}</td></tr>
+            </tbody>
+        </table>
         {{if .TrafficPath}}
         <h4 class="detail-subtitle">Traffic</h4>
         <div class="pmaas-chart" data-url="{{.TrafficPath | html}}" data-default-range="24h" data-series="{{$.TrafficSeries | html}}"></div>
