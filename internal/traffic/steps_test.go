@@ -91,3 +91,56 @@ func TestBitsPerSecond_IsEightBitsABytePerSecond(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestTotal_AddsWhatEachPairMovedSoACounterThatStartedAgainDoesNotLoseWhatCameBefore(t *testing.T) {
+	// A 64-bit counter, which is how a drop is told from a wrap: it was at 10 billion, moved 800 bytes, started again from zero, and
+	// counted 50, then 300 more. The difference of the ends would say 300 - 200 and lose the rest; the pairs say 800 + 50 + 300.
+	const base = 10_000_000_000
+
+	items := []Item{sampleAt(1, base+800, base+80), sampleAt(2, 50, 10), sampleAt(3, 350, 70)}
+
+	in, out, ok := Total(sampleAt(0, base, base).Sample, items)
+
+	if !ok || in != 800+50+300 || out != 80+10+60 {
+		t.Errorf("got %d %d %v", in, out, ok)
+	}
+
+	// A host that says it restarted is told by its uptime, whatever the size of the counters.
+	restarted := sampleAt(2, 50, 0)
+	restarted.Sample.HostUptimeSeconds = 30
+
+	if in, _, ok := Total(sampleAt(0, 1000, 0).Sample, []Item{sampleAt(1, 1800, 0), restarted, sampleAt(3, 350, 0)}); !ok || in != 800+50+300 {
+		t.Errorf("by uptime: got %d %v", in, ok)
+	}
+}
+
+func TestTotal_SkipsAMissingItemAndAPairThatCannotBeComparedAndSaysWhenNoneCould(t *testing.T) {
+	baseline := sampleAt(0, 0, 0).Sample
+
+	// 100 for the first pair. The missing item is skipped. The next is at the same time as the first, so that pair adds nothing, but
+	// the sample is the one the last is compared with: 1299 - 999 = 300.
+	items := []Item{sampleAt(1, 100, 0), {}, sampleAt(1, 999, 0), sampleAt(3, 1299, 0)}
+
+	if in, _, ok := Total(baseline, items); !ok || in != 100+300 {
+		t.Errorf("got %d %v", in, ok)
+	}
+
+	if _, _, ok := Total(baseline, []Item{{}, {}}); ok {
+		t.Error("nothing to compare")
+	}
+
+	if _, _, ok := Total(baseline, nil); ok {
+		t.Error("no items")
+	}
+}
+
+func TestTotal_AGapWithNoRowsIsWhatMovedInIt(t *testing.T) {
+	// Counters keep counting while nothing is stored: a day with a quiet hour is still the whole day's traffic.
+	items := []Item{sampleAt(10, 1000, 0), sampleAt(300, 5000, 0)}
+
+	in, _, ok := Total(sampleAt(0, 0, 0).Sample, items)
+
+	if !ok || in != 5000 {
+		t.Errorf("got %d %v", in, ok)
+	}
+}

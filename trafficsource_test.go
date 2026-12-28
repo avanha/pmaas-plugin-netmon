@@ -8,6 +8,7 @@ import (
 
 	"github.com/avanha/pmaas-plugin-netmon/data"
 	"github.com/avanha/pmaas-plugin-netmon/entities"
+	"github.com/avanha/pmaas-plugin-netmon/internal/traffic"
 	"github.com/avanha/pmaas-spi"
 	"github.com/avanha/pmaas-spi/tracking"
 )
@@ -178,7 +179,7 @@ func TestQueryTraffic_NoRepoNoDataOrTooManyRowsIsEmptyOrABadRequest(t *testing.T
 func TestQueryInterfaceDaily_IsTheBytesOfEachDayAndADayWhoseNeighborIsMissingIsNotKnown(t *testing.T) {
 	day1, day2, day3, day4 := minute(0), minute(24*60), minute(48*60), minute(72*60)
 	// The last rows of the days, about a minute before the end of each; day 3 has no rows.
-	series := tracking.Series{Times: []time.Time{day1, day2, day3, day4}, Columns: make([]tracking.SeriesColumn, 5)}
+	series := tracking.Series{Times: []time.Time{day1, day2, day3, day4}, Columns: make([]tracking.SeriesColumn, 7)}
 	counts := []any{int64(1000), int64(5000), nil, int64(9000)}
 
 	for i := range series.Times {
@@ -186,6 +187,10 @@ func TestQueryInterfaceDaily_IsTheBytesOfEachDayAndADayWhoseNeighborIsMissingIsN
 		series.Columns[1].Values = append(series.Columns[1].Values, counts[i])
 		series.Columns[2].Values = append(series.Columns[2].Values, nil)
 		series.Columns[3].Values = append(series.Columns[3].Values, nil)
+
+		// No counter of the day is lower than its last, which is as high as the one before it: nothing started again.
+		series.Columns[5].Values = append(series.Columns[5].Values, counts[i])
+		series.Columns[6].Values = append(series.Columns[6].Values, counts[i])
 
 		if counts[i] == nil {
 			series.Columns[4].Values = append(series.Columns[4].Values, nil)
@@ -252,5 +257,118 @@ func TestUnsigned_ReadsAStoredCounterAndNothingElse(t *testing.T) {
 
 	if _, ok := unsigned("5"); ok {
 		t.Error("a string is not a counter")
+	}
+}
+
+// dailySeries is the last and the lowest counters of each of the days, and the time of the last row of each, for counters of the
+// bytes in and out that are the same.
+func dailySeries(days []time.Time, last []int64, lowest []int64) tracking.Series {
+	series := tracking.Series{Times: days, Columns: make([]tracking.SeriesColumn, 7)}
+
+	for i := range days {
+		for _, c := range []int{0, 1} {
+			series.Columns[c].Values = append(series.Columns[c].Values, last[i])
+		}
+
+		series.Columns[2].Values = append(series.Columns[2].Values, nil)
+		series.Columns[3].Values = append(series.Columns[3].Values, nil)
+		series.Columns[4].Values = append(series.Columns[4].Values, days[i].Add(24*time.Hour-time.Minute))
+		series.Columns[5].Values = append(series.Columns[5].Values, lowest[i])
+		series.Columns[6].Values = append(series.Columns[6].Values, lowest[i])
+	}
+
+	return series
+}
+
+func TestQueryInterfaceDaily_ADayInWhichACounterStartedAgainIsAddedUpFromItsRowsAndTheOthersAreNot(t *testing.T) {
+	const base = 10_000_000_000
+
+	day1, day2, day3 := minute(0), minute(24*60), minute(48*60)
+	// Day 2 ends at 700 after the counter started again, with 50 the lowest of it; day 3 follows normally from there.
+	bucketed := dailySeries([]time.Time{day1, day2, day3}, []int64{base + 1000, 700, 5000}, []int64{base + 10, 50, 720})
+	// The rows of day 2: 500 more, the counter starting again and counting 20 by noon, and 700 at the end.
+	rows := []time.Time{day2.Add(time.Minute), day2.Add(12 * time.Hour), day2.Add(24*time.Hour - time.Minute)}
+	repo := &trafficRepo{
+		bucketed: tracking.ResultOrError[tracking.Series]{Result: bucketed},
+		raw:      tracking.ResultOrError[tracking.Series]{Result: counters(rows, nil, []int64{base + 1500, 20, 700}, []int64{base + 1500, 20, 700})},
+		baseline: &tracking.DataSample{LastUpdateTime: day1.Add(-time.Minute), Data: data.NetInterfaceData{BytesIn: base, BytesOut: base}},
+	}
+
+	response, err := queryInterfaceDaily(context.Background(), repo, request(100, 72), time.Minute)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, want := range []float64{1000, 500 + 20 + 680, 4300} {
+		if got := value(response.Columns[0], i); got != want || value(response.Columns[1], i) != want {
+			t.Errorf("day %d: got %v and %v, want %v", i+1, got, value(response.Columns[1], i), want)
+		}
+	}
+
+	// The bucketed query asked for the lowest counters, and only the day with a reset was read again, in rows.
+	if len(repo.queries) != 2 || repo.queries[0].Bucket.IsZero() || len(repo.queries[0].Fields) != 7 {
+		t.Fatalf("queries: %+v", repo.queries)
+	}
+
+	for _, field := range repo.queries[0].Fields[5:] {
+		if field.Aggregate != tracking.AggregateMin {
+			t.Errorf("the lowest: %+v", field)
+		}
+	}
+
+	if raw := repo.queries[1]; !raw.Bucket.IsZero() || !raw.From.Equal(day2) || !raw.To.Before(day3) || !raw.To.After(day2.Add(23*time.Hour)) {
+		t.Errorf("the rows of day 2: %+v", raw)
+	}
+}
+
+func TestQueryInterfaceDaily_ADayThatCannotBeAddedUpIsNotKnownAndNotLow(t *testing.T) {
+	const base = 10_000_000_000
+
+	day1, day2 := minute(0), minute(24*60)
+	bucketed := dailySeries([]time.Time{day1, day2}, []int64{base + 1000, 700}, []int64{base + 10, 50})
+	baseline := &tracking.DataSample{LastUpdateTime: day1.Add(-time.Minute), Data: data.NetInterfaceData{BytesIn: base, BytesOut: base}}
+
+	for name, raw := range map[string]tracking.ResultOrError[tracking.Series]{
+		"too many rows": {Result: tracking.Series{Truncated: true}},
+		"a failure":     {Error: tracking.ErrTooManyRows},
+	} {
+		repo := &trafficRepo{bucketed: tracking.ResultOrError[tracking.Series]{Result: bucketed}, raw: raw, baseline: baseline}
+
+		response, err := queryInterfaceDaily(context.Background(), repo, request(100, 48), time.Minute)
+
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if got := value(response.Columns[0], 0); got != 1000 {
+			t.Errorf("%s: the day before is as it was: %v", name, got)
+		}
+
+		if got := value(response.Columns[0], 1); !math.IsNaN(got) {
+			t.Errorf("%s: a day that could not be added up is not known, and not %v", name, got)
+		}
+	}
+}
+
+func TestCounterStartedAgain_IsAHostRestartOrALowestCounterBelowTheLastOneBefore(t *testing.T) {
+	previous := traffic.Sample{BytesIn: 1000, BytesOut: 1000}
+	known := func(in uint64, out uint64) []lowestCounters { return []lowestCounters{{in: in, out: out, known: true}} }
+
+	for name, c := range map[string]struct {
+		step   traffic.Step
+		lowest []lowestCounters
+		want   bool
+	}{
+		"nothing started again":    {traffic.Step{}, known(1000, 1000), false},
+		"the host restarted":       {traffic.Step{Delta: traffic.Delta{Restarted: true}}, known(1000, 1000), true},
+		"bytes in went back":       {traffic.Step{}, known(10, 2000), true},
+		"bytes out went back":      {traffic.Step{}, known(2000, 10), true},
+		"the lowest are not known": {traffic.Step{}, []lowestCounters{{}}, false},
+		"no lowest at all":         {traffic.Step{}, nil, false},
+	} {
+		if got := counterStartedAgain(c.step, c.lowest, 0, previous); got != c.want {
+			t.Errorf("%s: got %v, want %v", name, got, c.want)
+		}
 	}
 }

@@ -70,13 +70,25 @@ type seriesItems struct {
 	plotTimes []time.Time
 	items     []traffic.Item
 	truncated bool
+
+	// lowest are the lowest counters of each bucket, when they were asked for (see readItems): a counter is never lower than the
+	// one before it unless it started again.
+	lowest []lowestCounters
+}
+
+// lowestCounters are the lowest values of the counters in a bucket, which are known if the bucket had rows.
+type lowestCounters struct {
+	in    uint64
+	out   uint64
+	known bool
 }
 
 // readItems reads the traffic fields of the range, as the rows are stored if the bucket is the zero one, and otherwise as the last row
-// of each bucket.
+// of each bucket. withLowest adds the lowest of each counter in a bucket, which needs a bucket.
 func readItems(
-	ctx context.Context, repo tracking.TrackableHistoryRepo, request spi.DataRequest, bucket tracking.Bucket) (seriesItems, error) {
-	fields := make([]tracking.SeriesField, len(trafficFields))
+	ctx context.Context, repo tracking.TrackableHistoryRepo, request spi.DataRequest, bucket tracking.Bucket,
+	withLowest bool) (seriesItems, error) {
+	fields := make([]tracking.SeriesField, len(trafficFields), len(trafficFields)+2)
 
 	for i, name := range trafficFields {
 		fields[i] = tracking.SeriesField{Field: name}
@@ -84,6 +96,13 @@ func readItems(
 		if !bucket.IsZero() {
 			fields[i].Aggregate = tracking.AggregateLast
 		}
+	}
+
+	if withLowest && !bucket.IsZero() {
+		fields = append(fields, tracking.SeriesField{Field: "BytesIn", Aggregate: tracking.AggregateMin},
+			tracking.SeriesField{Field: "BytesOut", Aggregate: tracking.AggregateMin})
+	} else {
+		withLowest = false
 	}
 
 	query := tracking.RangeQuery{From: request.From, To: request.To, Fields: fields, Bucket: bucket}
@@ -101,8 +120,12 @@ func readItems(
 	series := result.Result
 	read := seriesItems{plotTimes: series.Times, items: make([]traffic.Item, len(series.Times)), truncated: series.Truncated}
 
-	if len(series.Columns) < len(trafficFields) {
+	if len(series.Columns) < len(fields) {
 		return read, nil
+	}
+
+	if withLowest {
+		read.lowest = make([]lowestCounters, len(series.Times))
 	}
 
 	for i, rowTime := range series.Times {
@@ -125,6 +148,12 @@ func readItems(
 
 		read.items[i] = traffic.Item{Present: true, Sample: traffic.Sample{
 			Time: sampleTime, HostUptimeSeconds: uptime, BytesIn: in, BytesOut: out, SpeedBps: speed}}
+
+		if withLowest {
+			lowIn, okLowIn := unsigned(series.Columns[len(trafficFields)].Values[i])
+			lowOut, okLowOut := unsigned(series.Columns[len(trafficFields)+1].Values[i])
+			read.lowest[i] = lowestCounters{in: lowIn, out: lowOut, known: okLowIn && okLowOut}
+		}
 	}
 
 	return read, nil
@@ -176,13 +205,13 @@ func queryTraffic(
 		return spi.DataResponse{}, nil
 	}
 
-	read, err := readItems(ctx, repo, request, tracking.Bucket{})
+	read, err := readItems(ctx, repo, request, tracking.Bucket{}, false)
 	maxGap := 3 * poll
 
 	// Rows that fill the limit are taken as cut off, as for every series source.
 	if err == nil && (read.truncated || len(read.items) >= request.MaxPoints) {
 		bucket := datasource.BucketFor(request)
-		read, err = readItems(ctx, repo, request, bucket)
+		read, err = readItems(ctx, repo, request, bucket, false)
 		maxGap = bucketWidth(bucket) + 2*poll
 	}
 
@@ -213,7 +242,9 @@ func queryTraffic(
 
 // queryInterfaceDaily is a row for each calendar day of the range, in the zone of the request or each 24 hours if the zone has no name
 // a database can use, with the bytes received and sent. A day is the traffic between the last row of the day before and the last row
-// of the day; a day whose neighbors are missing is not known.
+// of the day; a day whose neighbors are missing is not known. A day in which a counter started again (the host or the interface
+// restarted) would count only what came after, so it is found from the lowest counter of the day being below the last one of the day
+// before, and then added up from its rows (see dayTotal).
 func queryInterfaceDaily(
 	ctx context.Context, repo tracking.TrackableHistoryRepo, request spi.DataRequest, poll time.Duration) (spi.DataResponse, error) {
 	if repo == nil {
@@ -226,13 +257,14 @@ func queryInterfaceDaily(
 		bucket = tracking.Bucket{CalendarDay: true, TimeZone: request.Location.String()}
 	}
 
-	read, err := readItems(ctx, repo, request, bucket)
+	read, err := readItems(ctx, repo, request, bucket, true)
 
 	if err = timeline.QueryError(err); err != nil || len(read.items) == 0 {
 		return spi.DataResponse{}, err
 	}
 
-	steps := traffic.Steps(read.items, baselineSample(ctx, repo, request.From), bucketWidth(bucket)+2*poll)
+	baseline := baselineSample(ctx, repo, request.From)
+	steps := traffic.Steps(read.items, baseline, bucketWidth(bucket)+2*poll)
 	in := make([]float64, len(steps))
 	out := make([]float64, len(steps))
 	times := make([]float64, len(steps))
@@ -241,15 +273,110 @@ func queryInterfaceDaily(
 		times[i] = datasource.EpochSeconds(read.plotTimes[i])
 		in[i], out[i] = math.NaN(), math.NaN()
 
-		if step.Known {
-			in[i], out[i] = float64(step.Delta.BytesIn), float64(step.Delta.BytesOut)
+		if !step.Known {
+			continue
 		}
+
+		bytesIn, bytesOut := step.Delta.BytesIn, step.Delta.BytesOut
+
+		if previous := previousSample(read.items, baseline, i); previous != nil && counterStartedAgain(step, read.lowest, i, *previous) {
+			total, ok, err := dayTotal(ctx, repo, request, bucket, read.plotTimes[i], *previous)
+
+			if ctx.Err() != nil {
+				return spi.DataResponse{}, ctx.Err()
+			}
+
+			// A day that could not be added up is not known, which is better than a number that is known to be low.
+			if err != nil || !ok {
+				continue
+			}
+
+			bytesIn, bytesOut = total.in, total.out
+		}
+
+		in[i], out[i] = float64(bytesIn), float64(bytesOut)
 	}
 
 	return spi.DataResponse{Times: times, Columns: []spi.DataColumn{
 		{Name: "bytes_in", Unit: "B", Values: spi.Values(in)},
 		{Name: "bytes_out", Unit: "B", Values: spi.Values(out)},
 	}}, nil
+}
+
+// previousSample is the sample that the item at the index is compared with: the one before it, or the baseline for the first.
+func previousSample(items []traffic.Item, baseline *traffic.Sample, index int) *traffic.Sample {
+	if index == 0 {
+		return baseline
+	}
+
+	if !items[index-1].Present {
+		return nil
+	}
+
+	return &items[index-1].Sample
+}
+
+// counterStartedAgain is whether a counter began again from zero in the bucket: the delta says the host restarted, or a counter in the
+// bucket was lower than the last one of the bucket before. A counter only goes up, so the second is true of a reset whether or not the
+// host's uptime was stored, which it was not for most of the history.
+func counterStartedAgain(step traffic.Step, lowest []lowestCounters, index int, previous traffic.Sample) bool {
+	if step.Delta.Restarted {
+		return true
+	}
+
+	if index >= len(lowest) || !lowest[index].known {
+		return false
+	}
+
+	return lowest[index].in < previous.BytesIn || lowest[index].out < previous.BytesOut
+}
+
+// dayBytes are a number of bytes received and sent.
+type dayBytes struct {
+	in  uint64
+	out uint64
+}
+
+// dayTotal is the traffic of a day from its rows, added up one pair at a time (see traffic.Total), from the sample before the day
+// to the last row of the day. ok is false if the day has too many rows to read, or none that could be compared.
+func dayTotal(
+	ctx context.Context, repo tracking.TrackableHistoryRepo, request spi.DataRequest, bucket tracking.Bucket, dayStart time.Time,
+	previous traffic.Sample) (total dayBytes, ok bool, err error) {
+	rows := request
+	rows.From = dayStart
+	rows.To = minTime(nextDayStart(dayStart, bucket), request.To)
+	rows.MaxPoints = timeline.DefaultMaxRows
+
+	read, err := readItems(ctx, repo, rows, tracking.Bucket{}, false)
+
+	if err != nil || read.truncated {
+		return dayBytes{}, false, err
+	}
+
+	total.in, total.out, ok = traffic.Total(previous, read.items)
+
+	return total, ok, nil
+}
+
+// nextDayStart is where the bucket that starts at the time ends: a day later by the calendar of its zone, or 24 hours.
+func nextDayStart(start time.Time, bucket tracking.Bucket) time.Time {
+	if bucket.CalendarDay {
+		if zone, err := time.LoadLocation(bucket.TimeZone); err == nil {
+			local := start.In(zone)
+
+			return time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, zone).Add(-time.Nanosecond)
+		}
+	}
+
+	return start.Add(bucket.Width - time.Nanosecond)
+}
+
+func minTime(a time.Time, b time.Time) time.Time {
+	if b.IsZero() || a.Before(b) {
+		return a
+	}
+
+	return b
 }
 
 // bucketWidth is how wide a bucket is, which for a calendar day is the longest a day can be, with a clock change.

@@ -63,3 +63,28 @@ func Steps(items []Item, baseline *Sample, maxGap time.Duration) []Step {
 func BitsPerSecond(bytes uint64, elapsed time.Duration) float64 {
 	return float64(bytes) * 8 / elapsed.Seconds()
 }
+
+// Total is the traffic from the baseline through each of the items, in order, found one pair of neighbors at a time by the delta rule.
+// It is for a stretch in which a counter started again: the difference between the last counter and the baseline would count only
+// what was counted since, where this counts what each pair did. An item that is not present is skipped, and a pair that cannot be
+// compared (no time passed, or faster than the link can go) adds nothing. Time with no rows between two samples is not a gap here,
+// since the counters kept counting through it and the pair has what moved in it. ok is false if no pair could be compared.
+func Total(baseline Sample, items []Item) (in uint64, out uint64, ok bool) {
+	previous := baseline
+
+	for _, item := range items {
+		if !item.Present {
+			continue
+		}
+
+		if delta := Between(previous, item.Sample); delta.Valid {
+			in += delta.BytesIn
+			out += delta.BytesOut
+			ok = true
+		}
+
+		previous = item.Sample
+	}
+
+	return in, out, ok
+}
