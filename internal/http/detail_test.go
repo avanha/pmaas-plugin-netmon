@@ -257,8 +257,8 @@ func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *t
 	}
 
 	// The rates are in bits per second, which the chart shows in the unit that suits them.
-	if err := json.Unmarshal([]byte(trafficSeries), &series); err != nil || len(series) != 2 || series[0].Name != "rate_in" ||
-		series[1].Name != "rate_out" || series[0].Scale != series[1].Scale || series[0].Convert != "bits" || series[1].Convert != "bits" {
+	if err := json.Unmarshal([]byte(trafficSeries), &series); err != nil || len(series) != 2 || series[0].Name != "rate_out" ||
+		series[1].Name != "rate_in" || series[0].Scale != series[1].Scale || series[0].Convert != "bits" || series[1].Convert != "bits" {
 		t.Errorf("the traffic series: %v %+v", err, series)
 	}
 
@@ -270,8 +270,8 @@ func TestInterfaceChartDefinitions_AreValidJSONOfTheColumnsTheirSourcesHave(t *t
 		Convert string `json:"convert"`
 	}
 
-	// Bytes received and sent, as bars side by side, on one scale in the unit that suits them.
-	if err := json.Unmarshal([]byte(dailySeries), &days); err != nil || len(days) != 2 || days[0].Name != "bytes_in" || days[1].Name != "bytes_out" ||
+	// Bytes sent and received, as bars side by side, on one scale in the unit that suits them.
+	if err := json.Unmarshal([]byte(dailySeries), &days); err != nil || len(days) != 2 || days[0].Name != "bytes_out" || days[1].Name != "bytes_in" ||
 		days[0].Scale != days[1].Scale || days[0].Style != "bars" || days[1].Style != "bars" || days[0].Side == days[1].Side ||
 		days[0].Convert != "bytes" || days[1].Convert != "bytes" {
 		t.Errorf("the daily series: %v %+v", err, days)
@@ -379,7 +379,7 @@ func TestHostDetailRenderer_TheTrafficLegendAndTheMarkersLegendAreOneLineUnderTh
 	line := page[legend : legend+strings.Index(page[legend:], "</div>")]
 	last := -1
 
-	for _, want := range []string{`</span>Received `, `</span>Sent `, `class="marker-key"></span>IP changed`} {
+	for _, want := range []string{`</span>Sent `, `</span>Received `, `class="marker-key"></span>IP changed`} {
 		at := strings.Index(line, want)
 
 		if at < 0 || at < last {
@@ -412,7 +412,7 @@ func TestHostDetailRenderer_EachInterfaceHasAChartOfDaysWithItsLegendAndNoTable(
 	var columns []struct{ Name, Label, Format string }
 
 	if err := json.Unmarshal([]byte(attribute), &columns); err != nil || len(columns) != 3 || columns[0].Format != "day" ||
-		columns[1].Name != "bytes_in" || columns[1].Format != "bytes" || columns[2].Name != "bytes_out" || columns[2].Format != "bytes" {
+		columns[1].Name != "bytes_out" || columns[1].Format != "bytes" || columns[2].Name != "bytes_in" || columns[2].Format != "bytes" {
 		t.Errorf("the columns of the table of days: %v %q", err, attribute)
 	}
 

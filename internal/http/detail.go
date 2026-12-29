@@ -52,24 +52,24 @@ var pingLegend = []legendKey{
 
 // trafficLegend is the legend of the traffic chart of an interface, in the order of trafficSeries.
 var trafficLegend = []legendKey{
-	{Label: "Received", Color: "#1c7ed6"},
 	{Label: "Sent", Color: "#e8590c"},
+	{Label: "Received", Color: "#1c7ed6"},
 }
 
 // trafficSeries is the rate received and sent, both on the left axis and one scale, as the chart script reads them. The names are the
 // columns of the traffic source, which are in bits per second: the chart shows them in the unit that suits what is in view (convert).
-const trafficSeries = `[{"name":"rate_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"rate","convert":"bits"},` +
-	`{"name":"rate_out","label":"Sent","color":"#e8590c","axis":"left","scale":"rate","convert":"bits"}]`
+const trafficSeries = `[{"name":"rate_out","label":"Sent","color":"#e8590c","axis":"left","scale":"rate","convert":"bits"},` +
+	`{"name":"rate_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"rate","convert":"bits"}]`
 
 // dailySeries is the bytes received and sent on each day, as bars side by side: received on the left of the middle of the day, and sent on
 // the right. The names are the columns of the daily source, which are in bytes: the chart shows them in the unit that suits what is in view.
-const dailySeries = `[{"name":"bytes_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"bytes","style":"bars","side":"left","convert":"bytes"},` +
-	`{"name":"bytes_out","label":"Sent","color":"#e8590c","axis":"left","scale":"bytes","style":"bars","side":"right","convert":"bytes"}]`
+const dailySeries = `[{"name":"bytes_out","label":"Sent","color":"#e8590c","axis":"left","scale":"bytes","style":"bars","side":"left","convert":"bytes"},` +
+	`{"name":"bytes_in","label":"Received","color":"#1c7ed6","axis":"left","scale":"bytes","style":"bars","side":"right","convert":"bytes"}]`
 
 // dailyLegend is the legend of the chart of days, in the order of dailySeries.
 var dailyLegend = []legendKey{
-	{Label: "Received", Color: "#1c7ed6", Box: true},
 	{Label: "Sent", Color: "#e8590c", Box: true},
+	{Label: "Received", Color: "#1c7ed6", Box: true},
 }
 
 // detailInterface is an interface on the page of its host: its data, and where its charts, markers and totals get their data. An interface that has no
@@ -167,4 +167,4 @@ func detailInterfaces(interfaces []*hostInterfaceWithRenderer) []detailInterface
 }
 
 // dailyColumns is the table of days that a range of a day or two has instead of the bar chart: the day, and the data received and sent.
-const dailyColumns = `[{"name":"time","label":"Day","format":"day"},{"name":"bytes_in","label":"Received","format":"bytes"},{"name":"bytes_out","label":"Sent","format":"bytes"}]`
+const dailyColumns = `[{"name":"time","label":"Day","format":"day"},{"name":"bytes_out","label":"Sent","format":"bytes"},{"name":"bytes_in","label":"Received","format":"bytes"}]`
